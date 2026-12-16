@@ -1,0 +1,681 @@
+"""Pure analysis: turns a snapshot of devices and entities into messages and tile summaries.
+
+No Home Assistant imports here, so the rules can be tested without Home Assistant.
+Every user-facing text is German, like the rest of the integration.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+
+# Levels, most severe first. "upcoming" never changes the overall status.
+ALARM = "alarm"
+WARNING = "warnung"
+MAINTENANCE = "wartung"
+UPCOMING = "demnaechst"
+OK = "ok"
+LEVELS = [ALARM, WARNING, MAINTENANCE, UPCOMING]
+_RANK = {ALARM: 4, WARNING: 3, MAINTENANCE: 2, UPCOMING: 1, OK: 0}
+
+# Categories = tiles on the card, in this order.
+SMOKE = "rauch"
+WATER = "wasser"
+HOME_BATTERY = "hausakku"
+BATTERIES = "batterien"
+CONNECTIVITY = "erreichbarkeit"
+CATEGORIES = [SMOKE, WATER, HOME_BATTERY, BATTERIES, CONNECTIVITY]
+
+UNAVAILABLE = "unavailable"
+UNKNOWN = "unknown"
+
+# Translation keys of detector diagnostics (Homematic IP HCU and others using the same keys).
+TK_OPERATION_DAYS = "operation_days"
+TK_INCLUSION = "inclusion_timestamp"
+TK_SMOKE_TEST = "last_smoke_test_timestamp"
+TK_COMM_TEST = "last_communication_test_timestamp"
+TK_DIRT = "dirt_level"
+TK_OVERHEATED = "device_overheated"
+TK_FAULTS = {
+    "chamber_degraded": "Messkammer verschlissen",
+    "co_pro_faulty": "Prozessor defekt",
+    "co_pro_update_failure": "Firmware-Update fehlgeschlagen",
+    "temperature_out_of_range": "Temperatur außerhalb des Bereichs",
+}
+
+HAZARD_CLASSES = {
+    "smoke": (SMOKE, "Rauch"),
+    "gas": (SMOKE, "Gas"),
+    "carbon_monoxide": (SMOKE, "Kohlenmonoxid"),
+    "moisture": (WATER, "Wasser"),
+}
+# Devices of these domains are always checked for reachability.
+ALWAYS_MONITORED_DOMAINS = {"camera", "siren", "alarm_control_panel"}
+
+
+@dataclass
+class Entity:
+    entity_id: str
+    platform: str
+    state: str
+    device_class: Optional[str] = None
+    translation_key: Optional[str] = None
+    unit: Optional[str] = None
+    last_changed: Optional[datetime] = None
+    area: Optional[str] = None
+
+    @property
+    def domain(self) -> str:
+        return self.entity_id.split(".", 1)[0]
+
+    @property
+    def available(self) -> bool:
+        return self.state not in (UNAVAILABLE, UNKNOWN, "")
+
+    def number(self) -> Optional[float]:
+        try:
+            return float(self.state)
+        except (TypeError, ValueError):
+            return None
+
+    def timestamp(self) -> Optional[datetime]:
+        if not self.available:
+            return None
+        try:
+            return datetime.fromisoformat(self.state)
+        except ValueError:
+            return None
+
+
+@dataclass
+class Device:
+    id: str
+    name: str
+    area: Optional[str] = None
+    entities: List[Entity] = field(default_factory=list)
+
+    def by_key(self, key: str) -> Optional[Entity]:
+        for entity in self.entities:
+            if entity.translation_key == key:
+                return entity
+        return None
+
+    def with_class(self, domain: str, *classes: str) -> List[Entity]:
+        return [e for e in self.entities if e.domain == domain and e.device_class in classes]
+
+    def place(self, entity: Optional[Entity] = None) -> str:
+        return (entity.area if entity and entity.area else None) or self.area or self.name
+
+
+@dataclass
+class Settings:
+    replacement_lead_days: int = 182
+    lifetime_years: int = 10
+    test_interval_days: int = 365
+    test_lead_days: int = 30
+    battery_threshold: int = 20
+    offline_minutes: int = 15
+    monitored_platforms: Set[str] = field(default_factory=set)
+    battery_excluded_platforms: Set[str] = field(default_factory=set)
+    excluded_devices: Set[str] = field(default_factory=set)
+    home_battery_entities: List[str] = field(default_factory=list)
+    home_battery_warning: float = 45.0
+    home_battery_alarm: float = 55.0
+
+
+@dataclass
+class Result:
+    status: str
+    messages: List[Dict[str, Any]]
+    categories: List[Dict[str, Any]]
+    counts: Dict[str, int]
+    trigger_entities: List[str]
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    return value.isoformat() if value else None
+
+
+def _message(
+    key: str,
+    category: str,
+    level: str,
+    kind: str,
+    title: str,
+    detail: str,
+    *,
+    group: str,
+    unit: str,
+    device: Optional[Device] = None,
+    entity: Optional[Entity] = None,
+    area: Optional[str] = None,
+    since: Optional[datetime] = None,
+    due: Optional[date] = None,
+    due_format: str = "day",
+) -> Dict[str, Any]:
+    return {
+        "key": key,
+        "category": category,
+        "level": level,
+        "kind": kind,
+        "title": title,
+        "detail": detail,
+        "group": group,
+        "unit": unit,
+        "area": area if area is not None else (device.place(entity) if device else None),
+        "device": device.name if device else None,
+        "device_id": device.id if device else None,
+        "entity_id": entity.entity_id if entity else None,
+        "since": _iso(since),
+        "due": due.isoformat() if due else None,
+        "due_format": due_format,
+    }
+
+
+def _month(d: date) -> str:
+    return f"{d.month:02d}/{d.year}"
+
+
+def _fmt_number(value: float) -> str:
+    text = f"{value:.1f}".rstrip("0").rstrip(".")
+    return text.replace(".", ",")
+
+
+# --- hazards -------------------------------------------------------------------------------
+
+
+def _hazards(devices: List[Device], out: List[Dict[str, Any]]) -> Dict[str, Set[str]]:
+    """R1/R2: smoke, gas, CO and water detectors that report. Returns the detector devices."""
+    detectors: Dict[str, Set[str]] = {SMOKE: set(), WATER: set()}
+    seen: Set[Tuple[str, str]] = set()
+    for device in devices:
+        for entity in device.entities:
+            if entity.domain != "binary_sensor" or entity.device_class not in HAZARD_CLASSES:
+                continue
+            category, label = HAZARD_CLASSES[entity.device_class]
+            detectors[category].add(device.id)
+            if entity.state != "on":
+                continue
+            place = device.place(entity)
+            # A leak sensor may show up twice (e.g. Shelly + Matter): one message per room.
+            dedupe = (entity.device_class, place)
+            if dedupe in seen:
+                continue
+            seen.add(dedupe)
+            out.append(
+                _message(
+                    f"{entity.device_class}:{place}",
+                    category,
+                    ALARM,
+                    entity.device_class,
+                    f"{label}: {place}",
+                    device.name,
+                    group=f"{label} gemeldet",
+                    unit="Melder",
+                    device=device,
+                    entity=entity,
+                    since=entity.last_changed,
+                )
+            )
+    return detectors
+
+
+# --- detector maintenance -------------------------------------------------------------------
+
+
+def _detector_age_days(device: Device, now: datetime) -> Optional[float]:
+    days = device.by_key(TK_OPERATION_DAYS)
+    if days is not None and days.number() is not None:
+        return days.number()
+    included = device.by_key(TK_INCLUSION)
+    stamp = included.timestamp() if included else None
+    if stamp is not None:
+        return (now - stamp).total_seconds() / 86400
+    return None
+
+
+def _test_due(
+    device: Device,
+    key: str,
+    kind: str,
+    title: str,
+    now: datetime,
+    settings: Settings,
+    out: List[Dict[str, Any]],
+) -> None:
+    entity = device.by_key(key)
+    if entity is None:  # the integration does not offer it or it is disabled
+        return
+    place = device.place()
+    last = entity.timestamp()
+    if last is None:
+        out.append(
+            _message(
+                f"{kind}:{device.id}",
+                SMOKE,
+                MAINTENANCE,
+                kind,
+                f"{title}: {place}",
+                "noch kein Test erfasst",
+                group=f"{title} fällig",
+                unit="Rauchmelder",
+                device=device,
+            )
+        )
+        return
+    due = (last + timedelta(days=settings.test_interval_days)).date()
+    last_text = f"letzter Test {last.date().strftime('%d.%m.%Y')}"
+    if due <= now.date():
+        level = MAINTENANCE
+    elif due - timedelta(days=settings.test_lead_days) <= now.date():
+        level = UPCOMING
+    else:
+        return
+    out.append(
+        _message(
+            f"{kind}:{device.id}",
+            SMOKE,
+            level,
+            kind,
+            f"{title}: {place}",
+            last_text,
+            group=f"{title} fällig" if level == MAINTENANCE else title,
+            unit="Rauchmelder",
+            device=device,
+            due=due,
+        )
+    )
+
+
+def _detector_maintenance(
+    devices: List[Device],
+    detector_ids: Set[str],
+    now: datetime,
+    settings: Settings,
+    out: List[Dict[str, Any]],
+) -> Optional[date]:
+    """W1–W7 for smoke detectors. Returns the earliest replacement date."""
+    earliest: Optional[date] = None
+    lifetime_days = settings.lifetime_years * 365.25
+    for device in devices:
+        if device.id not in detector_ids:
+            continue
+        place = device.place()
+        age = _detector_age_days(device, now)
+        if age is not None:
+            due = (now + timedelta(days=lifetime_days - age)).date()
+            earliest = due if earliest is None or due < earliest else earliest
+            years = f"{settings.lifetime_years} Jahre"
+            if due <= now.date():
+                level = MAINTENANCE
+            elif due - timedelta(days=settings.replacement_lead_days) <= now.date():
+                level = UPCOMING
+            else:
+                level = None
+            if level:
+                out.append(
+                    _message(
+                        f"replace:{device.id}",
+                        SMOKE,
+                        level,
+                        "replace",
+                        f"Rauchmelder tauschen: {place}",
+                        f"{years} erreicht" if level == MAINTENANCE else f"erreicht {years}",
+                        group="Rauchmelder tauschen",
+                        unit="Rauchmelder",
+                        device=device,
+                        due=due,
+                        due_format="month",
+                    )
+                )
+        _test_due(device, TK_SMOKE_TEST, "smoke_test", "Funktionstest", now, settings, out)
+        _test_due(device, TK_COMM_TEST, "comm_test", "Kommunikationstest", now, settings, out)
+
+        faults = [
+            text
+            for key, text in TK_FAULTS.items()
+            if (e := device.by_key(key)) is not None and e.state == "on"
+        ]
+        if faults:
+            out.append(
+                _message(
+                    f"fault:{device.id}",
+                    SMOKE,
+                    WARNING,
+                    "fault",
+                    f"Rauchmelder gestört: {place}",
+                    ", ".join(faults),
+                    group="Rauchmelder gestört",
+                    unit="Rauchmelder",
+                    device=device,
+                )
+            )
+        hot = device.by_key(TK_OVERHEATED)
+        if hot is not None and hot.state == "on":
+            out.append(
+                _message(
+                    f"overheated:{device.id}",
+                    SMOKE,
+                    WARNING,
+                    "overheated",
+                    f"Rauchmelder überhitzt: {place}",
+                    "Der Melder meldet zu hohe Temperatur",
+                    group="Rauchmelder überhitzt",
+                    unit="Rauchmelder",
+                    device=device,
+                    entity=hot,
+                    since=hot.last_changed,
+                )
+            )
+        dirt = device.by_key(TK_DIRT)
+        if dirt is not None and dirt.number() is not None and dirt.number() >= 50:
+            out.append(
+                _message(
+                    f"dirt:{device.id}",
+                    SMOKE,
+                    MAINTENANCE,
+                    "dirt",
+                    f"Rauchmelder verschmutzt: {place}",
+                    f"Verschmutzung {_fmt_number(dirt.number())} %",
+                    group="Rauchmelder verschmutzt",
+                    unit="Rauchmelder",
+                    device=device,
+                )
+            )
+    return earliest
+
+
+# --- home battery ---------------------------------------------------------------------------
+
+
+def _home_battery(
+    entities: Dict[str, Entity], settings: Settings, out: List[Dict[str, Any]]
+) -> Optional[Tuple[float, float]]:
+    values = []
+    for entity_id in settings.home_battery_entities:
+        entity = entities.get(entity_id)
+        value = entity.number() if entity else None
+        if value is None:
+            continue
+        values.append(value)
+        if value >= settings.home_battery_warning:
+            level = ALARM if value >= settings.home_battery_alarm else WARNING
+            out.append(
+                _message(
+                    f"home_battery:{entity_id}",
+                    HOME_BATTERY,
+                    level,
+                    "home_battery",
+                    "Hausakku zu heiß",
+                    f"{_fmt_number(value)} °C",
+                    group="Hausakku zu heiß",
+                    unit="Sensoren",
+                    entity=entity,
+                    area=entity.area,
+                    since=entity.last_changed,
+                )
+            )
+    if not values:
+        return None
+    return min(values), max(values)
+
+
+# --- batteries ------------------------------------------------------------------------------
+
+
+def _batteries(devices: List[Device], settings: Settings, out: List[Dict[str, Any]]) -> int:
+    """B1: one message per device whose battery is low. Returns the number of devices checked."""
+    checked = 0
+    for device in devices:
+        if device.id in settings.excluded_devices:
+            continue
+        candidates = [
+            e
+            for e in device.entities
+            if e.device_class == "battery"
+            and e.domain in ("sensor", "binary_sensor")
+            and e.platform not in settings.battery_excluded_platforms
+            and (e.domain == "binary_sensor" or e.unit == "%")
+        ]
+        if not candidates:
+            continue
+        checked += 1
+        low: Optional[Tuple[Entity, str]] = None
+        for entity in candidates:
+            if entity.domain == "sensor":
+                value = entity.number()
+                if value is not None and value < settings.battery_threshold:
+                    low = (entity, f"Batterie {_fmt_number(value)} %")
+                    break
+            elif entity.state == "on":
+                low = (entity, "Batterie schwach")
+                break
+        if low:
+            entity, text = low
+            out.append(
+                _message(
+                    f"battery:{device.id}",
+                    BATTERIES,
+                    WARNING,
+                    "battery",
+                    device.name,
+                    text,
+                    group="Batterie schwach",
+                    unit="Geräte",
+                    device=device,
+                    entity=entity,
+                )
+            )
+    return checked
+
+
+# --- reachability ---------------------------------------------------------------------------
+
+
+def _offline_since(device: Device) -> Tuple[bool, Optional[datetime]]:
+    """Connectivity sensors decide when the device has one; else all entities unavailable."""
+    links = device.with_class("binary_sensor", "connectivity")
+    if links:
+        down = [e for e in links if e.state != "on"]
+        if not down:
+            return False, None
+        return True, max((e.last_changed for e in down if e.last_changed), default=None)
+    states = [e for e in device.entities]
+    if not states or any(e.state != UNAVAILABLE for e in states):
+        return False, None
+    return True, max((e.last_changed for e in states if e.last_changed), default=None)
+
+
+def _reachability(
+    devices: List[Device],
+    detector_ids: Set[str],
+    home_battery_devices: Set[str],
+    now: datetime,
+    settings: Settings,
+    out: List[Dict[str, Any]],
+) -> Tuple[int, int]:
+    """E1. Returns (monitored, offline)."""
+    monitored = offline = 0
+    limit = timedelta(minutes=settings.offline_minutes)
+    for device in devices:
+        if device.id in settings.excluded_devices or not device.entities:
+            continue
+        important = device.id in detector_ids or any(
+            e.domain in ALWAYS_MONITORED_DOMAINS for e in device.entities
+        )
+        selected = any(e.platform in settings.monitored_platforms for e in device.entities)
+        if not (important or selected or device.id in home_battery_devices):
+            continue
+        monitored += 1
+        down, since = _offline_since(device)
+        if not down or (since is not None and now - since < limit):
+            continue
+        offline += 1
+        is_camera = any(e.domain == "camera" for e in device.entities)
+        what = "Kamera" if is_camera else ("Melder" if device.id in detector_ids else "Gerät")
+        out.append(
+            _message(
+                f"offline:{device.id}",
+                CONNECTIVITY,
+                WARNING,
+                "offline",
+                device.name,
+                f"{what} nicht erreichbar · {device.place()}"
+                if device.area
+                else f"{what} nicht erreichbar",
+                group="Nicht erreichbar",
+                unit="Geräte",
+                device=device,
+                since=since,
+            )
+        )
+    return monitored, offline
+
+
+# --- summary --------------------------------------------------------------------------------
+
+
+def _worst(messages: Iterable[Dict[str, Any]]) -> str:
+    level = OK
+    for message in messages:
+        if _RANK[message["level"]] > _RANK[level]:
+            level = message["level"]
+    return level
+
+
+def _places(messages: List[Dict[str, Any]]) -> str:
+    places: List[str] = []
+    for message in messages:
+        if message["area"] and message["area"] not in places:
+            places.append(message["area"])
+    return ", ".join(places)
+
+
+def _tile(
+    category: str, label: str, icon: str, messages: List[Dict[str, Any]], value: str, detail: str
+) -> Dict[str, Any]:
+    own = [m for m in messages if m["category"] == category]
+    worst = _worst(own)
+    # Tiles turn orange or red only for alarms and warnings; maintenance tints the icon.
+    state = worst if worst in (ALARM, WARNING) else ("info" if worst != OK else OK)
+    return {
+        "key": category,
+        "label": label,
+        "icon": icon,
+        "state": state,
+        "value": value,
+        "detail": detail,
+        "count": sum(1 for m in own if m["level"] != UPCOMING),
+    }
+
+
+def _physical_count(devices: List[Device], ids: Set[str]) -> int:
+    """Detectors, counting a device that two integrations show (e.g. Shelly + Matter) once.
+
+    Per room, the integration with the most detectors there gives the count.
+    """
+    per_place: Dict[str, Dict[str, int]] = {}
+    for device in devices:
+        if device.id not in ids:
+            continue
+        platform = next(
+            (e.platform for e in device.entities if e.device_class in HAZARD_CLASSES), ""
+        )
+        counts = per_place.setdefault(device.place(), {})
+        counts[platform] = counts.get(platform, 0) + 1
+    return sum(max(counts.values()) for counts in per_place.values())
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def analyse(devices: List[Device], now: datetime, settings: Settings) -> Result:
+    messages: List[Dict[str, Any]] = []
+    entities = {e.entity_id: e for d in devices for e in d.entities}
+
+    detectors = _hazards(devices, messages)
+    replacement = _detector_maintenance(devices, detectors[SMOKE], now, settings, messages)
+    temps = _home_battery(entities, settings, messages)
+    battery_devices = _batteries(devices, settings, messages)
+    home_battery_devices = {
+        d.id for d in devices for e in d.entities if e.entity_id in settings.home_battery_entities
+    }
+    monitored, offline = _reachability(
+        devices,
+        detectors[SMOKE] | detectors[WATER],
+        home_battery_devices,
+        now,
+        settings,
+        messages,
+    )
+    messages.sort(key=lambda m: (-_RANK[m["level"]], m["due"] or "", m["title"]))
+
+    def hazard_tile(category: str, label: str, icon: str) -> Dict[str, Any]:
+        total = _physical_count(devices, detectors[category])
+        alarms = [m for m in messages if m["category"] == category and m["level"] == ALARM]
+        warnings = [m for m in messages if m["category"] == category and m["level"] == WARNING]
+        if alarms:
+            value, detail = _places(alarms), "Alarm"
+        elif warnings:
+            value, detail = (
+                _plural(len(warnings), "Melder gestört", "Melder gestört"),
+                _places(warnings),
+            )
+        else:
+            value = f"{total} Melder ok" if total else "keine Melder"
+            detail = "keine Meldung"
+        if category == SMOKE and not alarms and replacement is not None:
+            detail = f"Tausch ab {_month(replacement)}"
+        return _tile(category, label, icon, messages, value, detail)
+
+    categories = [
+        hazard_tile(SMOKE, "Rauch", "mdi:smoke-detector"),
+        hazard_tile(WATER, "Wasser", "mdi:water"),
+    ]
+    if temps is not None:
+        low, high = temps
+        span = _fmt_number(high) if low == high else f"{_fmt_number(low)}–{_fmt_number(high)}"
+        categories.append(
+            _tile(
+                HOME_BATTERY,
+                "Hausakku",
+                "mdi:home-battery",
+                messages,
+                f"{_fmt_number(high)} °C",
+                f"Temperatur {span} °C",
+            )
+        )
+    weak = sum(1 for m in messages if m["category"] == BATTERIES)
+    categories.append(
+        _tile(
+            BATTERIES,
+            "Batterien",
+            "mdi:battery-heart-variant",
+            messages,
+            f"{weak} schwach" if weak else "alle ok",
+            f"{battery_devices} überwacht",
+        )
+    )
+    offline_msgs = [m for m in messages if m["category"] == CONNECTIVITY]
+    categories.append(
+        _tile(
+            CONNECTIVITY,
+            "Erreichbar",
+            "mdi:lan-connect",
+            messages,
+            f"{offline} offline" if offline else "alle online",
+            (_places(offline_msgs) or f"{monitored} Geräte") if offline else f"{monitored} Geräte",
+        )
+    )
+
+    counts = {level: sum(1 for m in messages if m["level"] == level) for level in LEVELS}
+    status = _worst(m for m in messages if m["level"] != UPCOMING)
+    triggers = sorted(
+        e.entity_id
+        for d in devices
+        for e in d.entities
+        if e.domain == "binary_sensor" and e.device_class in HAZARD_CLASSES
+    ) + list(settings.home_battery_entities)
+    return Result(status, messages, categories, counts, triggers)

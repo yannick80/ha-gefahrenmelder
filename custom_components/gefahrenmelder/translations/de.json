@@ -1,0 +1,141 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Gefahrenmelder",
+        "description": "Findet Rauch- und Wassermelder, Batterien und Geräte selbst. Alles lässt sich später in den Optionen ändern.",
+        "data": {
+          "replacement_lead_months": "Vorlauf Rauchmelder-Tausch",
+          "lifetime_years": "Lebensdauer Rauchmelder",
+          "test_interval_months": "Prüfintervall Funktionstest",
+          "test_lead_days": "Erinnerung vor dem Test",
+          "battery_threshold": "Batterie schwach unter",
+          "offline_minutes": "Nicht erreichbar nach",
+          "monitored_platforms": "Erreichbarkeit überwachen für",
+          "battery_excluded_platforms": "Batterien ignorieren von",
+          "excluded_devices": "Geräte ausnehmen",
+          "home_battery_entities": "Hausakku-Temperatursensoren",
+          "home_battery_warning": "Hausakku Warnung ab",
+          "home_battery_alarm": "Hausakku Alarm ab"
+        },
+        "data_description": {
+          "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
+          "lifetime_years": "Nach DIN 14676 10 Jahre.",
+          "test_interval_months": "Abstand zwischen zwei Tests mit der Prüftaste.",
+          "test_lead_days": "So lange vorher erscheint ein Test unter „Demnächst“.",
+          "offline_minutes": "Erst nach dieser Zeit wird ein Gerät gemeldet.",
+          "monitored_platforms": "Geräte dieser Integrationen werden gemeldet, wenn sie nicht erreichbar sind. Melder, Kameras, Sirenen und Alarmzentralen werden immer überwacht.",
+          "battery_excluded_platforms": "Zum Beispiel Handys und der Ladestand des Hausakkus.",
+          "excluded_devices": "Werden weder bei Batterien noch bei der Erreichbarkeit gemeldet.",
+          "home_battery_entities": "Zum Beispiel die höchste Zelltemperatur."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Gefahrenmelder ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "data": {
+          "replacement_lead_months": "Vorlauf Rauchmelder-Tausch",
+          "lifetime_years": "Lebensdauer Rauchmelder",
+          "test_interval_months": "Prüfintervall Funktionstest",
+          "test_lead_days": "Erinnerung vor dem Test",
+          "battery_threshold": "Batterie schwach unter",
+          "offline_minutes": "Nicht erreichbar nach",
+          "monitored_platforms": "Erreichbarkeit überwachen für",
+          "battery_excluded_platforms": "Batterien ignorieren von",
+          "excluded_devices": "Geräte ausnehmen",
+          "home_battery_entities": "Hausakku-Temperatursensoren",
+          "home_battery_warning": "Hausakku Warnung ab",
+          "home_battery_alarm": "Hausakku Alarm ab"
+        },
+        "data_description": {
+          "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
+          "lifetime_years": "Nach DIN 14676 10 Jahre.",
+          "test_interval_months": "Abstand zwischen zwei Tests mit der Prüftaste.",
+          "test_lead_days": "So lange vorher erscheint ein Test unter „Demnächst“.",
+          "offline_minutes": "Erst nach dieser Zeit wird ein Gerät gemeldet.",
+          "monitored_platforms": "Geräte dieser Integrationen werden gemeldet, wenn sie nicht erreichbar sind. Melder, Kameras, Sirenen und Alarmzentralen werden immer überwacht.",
+          "battery_excluded_platforms": "Zum Beispiel Handys und der Ladestand des Hausakkus.",
+          "excluded_devices": "Werden weder bei Batterien noch bei der Erreichbarkeit gemeldet.",
+          "home_battery_entities": "Zum Beispiel die höchste Zelltemperatur."
+        }
+      }
+    },
+    "error": {
+      "alarm_below_warning": "Der Alarm muss bei mindestens der Warn-Temperatur liegen."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "ok": "OK",
+          "wartung": "Wartung",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "rauch": {
+        "name": "Rauch",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "wasser": {
+        "name": "Wasser",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "hausakku": {
+        "name": "Hausakku",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "batterien": {
+        "name": "Batterien",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "erreichbarkeit": {
+        "name": "Erreichbarkeit",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      }
+    },
+    "button": {
+      "acknowledge": {
+        "name": "Quittieren"
+      }
+    },
+    "todo": {
+      "maintenance": {
+        "name": "Wartung"
+      }
+    }
+  }
+}

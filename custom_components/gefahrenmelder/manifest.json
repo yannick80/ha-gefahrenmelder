@@ -1,0 +1,15 @@
+{
+  "domain": "gefahrenmelder",
+  "name": "Gefahrenmelder",
+  "after_dependencies": ["frontend", "http"],
+  "codeowners": ["@yannick80"],
+  "config_flow": true,
+  "documentation": "https://github.com/yannick80/ha-gefahrenmelder",
+  "integration_type": "helper",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/yannick80/ha-gefahrenmelder/issues",
+  "loggers": ["custom_components.gefahrenmelder"],
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

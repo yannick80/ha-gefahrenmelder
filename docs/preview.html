@@ -1,0 +1,123 @@
+<!doctype html>
+<!-- The real card from custom_components/gefahrenmelder/frontend with mocked ha-card / ha-icon
+     and a mocked hass object. Not Home Assistant itself. Clock fixed to 16 December 2026, 12:00.
+
+     ?data=live  shows docs/live.json instead of the examples (not in git; written by a local
+                 script from a real Home Assistant). -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Gefahrenmelder – Vorschau</title>
+<style>
+  body { margin: 0; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .theme { flex: none; padding: 16px; }
+  .theme h3 { margin: 0 4px 8px; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  .section { width: 500px; } .phone { width: 360px; }
+  .light { background: #f2f2f2; --card-background-color: #fff; --ha-card-border-color: #e0e0e0;
+    --primary-text-color: #212121; --secondary-text-color: #727272; --primary-color: #03a9f4; }
+  .dark { background: #111; --card-background-color: #1c1c1c; --ha-card-border-color: #2c2c2c;
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --primary-color: #03a9f4; }
+  .theme { color: var(--primary-text-color); --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437; --info-color: #039be5; }
+</style>
+</head>
+<body>
+<script type="module">
+  import * as mdi from "https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js";
+  const toKey = (name) => "mdi" + name.replace("mdi:", "").split("-").map((p) => p[0].toUpperCase() + p.slice(1)).join("");
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        `<style>:host{display:block;background:var(--card-background-color);border:1px solid var(--ha-card-border-color);border-radius:12px}</style><slot></slot>`;
+    }
+  });
+  customElements.define("ha-icon", class extends HTMLElement {
+    static get observedAttributes() { return ["icon"]; }
+    attributeChangedCallback() {
+      this.style.display = "inline-flex";
+      const s = "var(--mdc-icon-size, 24px)";
+      this.innerHTML = `<svg viewBox="0 0 24 24" style="width:${s};height:${s};display:block;fill:currentColor"><path d="${mdi[toKey(this.getAttribute("icon"))] || ""}"/></svg>`;
+    }
+  });
+
+  const live = new URLSearchParams(location.search).get("data") === "live";
+  const NOW = live ? Date.now() : new Date(2026, 11, 16, 12, 0).getTime();
+  if (!live) Date.now = () => NOW;
+  await import("../custom_components/gefahrenmelder/frontend/gefahrenmelder-card.js?t=" + Date.now());
+
+  const ago = (min) => new Date(NOW - min * 60000).toISOString();
+  const m = (level, kind, category, title, detail, extra = {}) => ({
+    key: kind + ":" + title, level, kind, category, title, detail, group: title, unit: "Rauchmelder", area: null,
+    since: null, due: null, due_format: "day", acknowledged: false, entity_id: null, ...extra });
+  const tests = ["Flur", "Küche", "Wohnzimmer", "Kinderzimmer", "Büro"].map((room) =>
+    m("wartung", "smoke_test", "rauch", "Funktionstest: " + room, "noch kein Test erfasst", { group: "Funktionstest fällig", area: room }));
+  const tile = (key, label, icon, state, value, detail) => ({ key, label, icon, state, value, detail });
+
+  const EXAMPLES = [
+    { theme: "light", width: "section", caption: "Hinweise und Wartung · Abschnittsbreite",
+      state: { messages: [
+        m("warnung", "battery", "batterien", "Dimmschalter Kinderzimmer", "Batterie 4 % · Kinderzimmer", { area: "Kinderzimmer" }),
+        m("warnung", "offline", "erreichbarkeit", "Thermometer Keller", "Gerät nicht erreichbar · Keller", { since: ago(185), area: "Keller" }),
+        ...tests,
+        m("demnaechst", "comm_test", "rauch", "Kommunikationstest: Keller", "letzter Test 01.01.2026", { due: "2027-01-01", area: "Keller" }),
+      ], categories: [
+        tile("rauch", "Rauch", "mdi:smoke-detector", "info", "12 Melder ok", "Tausch ab 01/2028"),
+        tile("wasser", "Wasser", "mdi:water", "ok", "3 Melder ok", "keine Meldung"),
+        tile("hausakku", "Hausakku", "mdi:home-battery", "ok", "18 °C", "Temperatur 16–18 °C"),
+        tile("batterien", "Batterien", "mdi:battery-heart-variant", "warnung", "1 schwach", "64 überwacht"),
+        tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "warnung", "1 offline", "Keller"),
+      ] } },
+    { theme: "dark", width: "section", caption: "Rauch in der Küche · Abschnittsbreite",
+      state: { messages: [
+        m("alarm", "smoke", "rauch", "Rauch: Küche", "Rauchmelder Küche", { since: ago(1), area: "Küche" }),
+        m("warnung", "overheated", "rauch", "Rauchmelder überhitzt: Küche", "Der Melder meldet zu hohe Temperatur", { since: ago(2), area: "Küche" }),
+      ], categories: [
+        tile("rauch", "Rauch", "mdi:smoke-detector", "alarm", "Küche", "Alarm"),
+        tile("wasser", "Wasser", "mdi:water", "ok", "3 Melder ok", "keine Meldung"),
+        tile("hausakku", "Hausakku", "mdi:home-battery", "ok", "19 °C", "Temperatur 17–19 °C"),
+        tile("batterien", "Batterien", "mdi:battery-heart-variant", "ok", "alle ok", "64 überwacht"),
+        tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "ok", "alle online", "41 Geräte"),
+      ] } },
+    { theme: "light", width: "phone", caption: "Nur Demnächst · Telefonbreite",
+      state: { messages: [
+        m("demnaechst", "replace", "rauch", "Rauchmelder tauschen: Flur", "erreicht 10 Jahre", { due: "2027-04-02", due_format: "month", area: "Flur" }),
+        m("demnaechst", "replace", "rauch", "Rauchmelder tauschen: Küche", "erreicht 10 Jahre", { due: "2027-05-18", due_format: "month", area: "Küche" }),
+      ], categories: [
+        tile("rauch", "Rauch", "mdi:smoke-detector", "info", "12 Melder ok", "Tausch ab 04/2027"),
+        tile("wasser", "Wasser", "mdi:water", "ok", "3 Melder ok", "keine Meldung"),
+        tile("batterien", "Batterien", "mdi:battery-heart-variant", "ok", "alle ok", "64 überwacht"),
+        tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "ok", "alle online", "41 Geräte"),
+      ] } },
+  ];
+
+  let scenarios = EXAMPLES;
+  if (live) {
+    const data = await (await fetch("live.json", { cache: "no-store" })).json();
+    scenarios = [
+      { theme: "light", width: "section", caption: "Live-Daten · Abschnittsbreite", state: data },
+      { theme: "dark", width: "phone", caption: "Live-Daten · Telefonbreite", state: data },
+    ];
+  }
+
+  for (const s of scenarios) {
+    const col = document.createElement("div");
+    col.className = `theme ${s.theme}`;
+    const h = document.createElement("h3");
+    h.textContent = s.caption;
+    col.appendChild(h);
+    const card = document.createElement("gefahrenmelder-card");
+    card.className = s.width;
+    card.style.display = "block";
+    card.setConfig({});
+    const hass = {
+      entities: { "sensor.gefahrenmelder_status": { platform: "gefahrenmelder", translation_key: "status" } },
+      states: { "sensor.gefahrenmelder_status": { state: "ok", last_updated: "x", attributes: s.state } },
+      callService: (...a) => console.log("callService", ...a),
+    };
+    col.appendChild(card);
+    document.body.appendChild(col);
+    card.hass = hass;
+  }
+</script>
+</body>
+</html>

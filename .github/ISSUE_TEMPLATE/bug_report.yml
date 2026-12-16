@@ -1,0 +1,48 @@
+name: Bug report
+description: Wrong lessons, setup fails, or the card shows an error.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove names of children and teachers from screenshots, YAML and logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Gefahrenmelder version
+      description: Shown under Settings > Devices & services > Gefahrenmelder.
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser or app (for card problems)
+      placeholder: e.g. Chrome 131, HA Companion app on iOS, Shelly Wall Display
+  - type: textarea
+    id: yaml
+    attributes:
+      label: Card YAML (for card problems)
+      render: yaml
+  - type: textarea
+    id: timetable
+    attributes:
+      label: Timetable YAML (for wrong lessons)
+      description: From Configure; names may be replaced.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      render: text

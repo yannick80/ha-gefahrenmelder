@@ -1,0 +1,57 @@
+# Notes for contributors and coding agents
+
+## Project structure
+
+```text
+custom_components/gefahrenmelder/
+  __init__.py      setup, serves and loads the card, re-evaluates on option changes
+  analysis.py      pure: rules, messages, tiles (no Home Assistant imports)
+  coordinator.py   snapshot of registries + states, runs the analysis every minute and on
+                   detector changes, events, acknowledgements, done history (Store)
+  config_flow.py   single entry; all settings in one form (also the options)
+  entity.py        base entity on the service device "Gefahrenmelder"
+  sensor.py        status (messages for the card) and one sensor per category
+  button.py        acknowledge the current alarms
+  todo.py          read-only maintenance list, completed items from the history
+  frontend/gefahrenmelder-card.js  the dashboard card (plain custom element, no build step)
+docs/
+  preview.html     the real card with mocked ha-card/ha-icon; ?data=live reads docs/live.json
+tests/
+  test_analysis.py    rules without Home Assistant
+  test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list
+  card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019
+```
+
+## Rules
+
+- **Discovery without entity IDs:** detectors by `device_class`, detector diagnostics by
+  `translation_key` (`operation_days`, `last_smoke_test_timestamp`, …). Never match entity ID
+  patterns, except the home battery suggestion in the config flow.
+- **`analysis.py` stays pure** and Python 3.9 compatible (`from __future__ import annotations`,
+  typing aliases from `typing`, no `match`).
+- **The status sensor's attributes are an interface** to the card (`messages`, `categories`,
+  counts). Add fields freely; rename or remove only with a major version. Message `key`s are
+  stable: acknowledgements, events and the to-do list rely on them.
+- **Card version = manifest version** (a test checks it). Card syntax ≤ ES2019, no `gap`,
+  texts only via `textContent` (Shelly wall displays run old WebViews).
+- **No network access.** User-facing texts are German. `strings.json` equals
+  `translations/en.json`.
+- **Local data stays local:** `KONZEPT.md` and `docs/live.json` describe a real home and are
+  git-ignored.
+
+## Tests
+
+```bash
+pytest
+ruff check custom_components tests
+ruff format --check custom_components tests
+node --test tests/*.mjs
+```
+
+On a Mac without Node: `ELECTRON_RUN_AS_NODE=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --test tests/*.mjs`.
+
+## Docs to update with every change
+
+- **README:** rules, options, entities, events, card.
+- **CHANGELOG:** entries under `[Unreleased]`, describing what the user sees.
+- **This file:** the structure and the test list.

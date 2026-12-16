@@ -1,0 +1,141 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Gefahrenmelder",
+        "description": "Finds smoke and water detectors, batteries and devices on its own. Everything can be changed later in the options.",
+        "data": {
+          "replacement_lead_months": "Lead time for detector replacement",
+          "lifetime_years": "Smoke detector lifetime",
+          "test_interval_months": "Function test interval",
+          "test_lead_days": "Reminder before a test",
+          "battery_threshold": "Battery low below",
+          "offline_minutes": "Unreachable after",
+          "monitored_platforms": "Check reachability for",
+          "battery_excluded_platforms": "Ignore batteries of",
+          "excluded_devices": "Exclude devices",
+          "home_battery_entities": "Home battery temperature sensors",
+          "home_battery_warning": "Home battery warning from",
+          "home_battery_alarm": "Home battery alarm from"
+        },
+        "data_description": {
+          "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
+          "lifetime_years": "10 years per DIN 14676.",
+          "test_interval_months": "Time between two tests with the test button.",
+          "test_lead_days": "How long before the due date a test shows under upcoming.",
+          "offline_minutes": "A device is reported only after this time.",
+          "monitored_platforms": "Devices of these integrations are reported when unreachable. Detectors, cameras, sirens and alarm panels are always checked.",
+          "battery_excluded_platforms": "For example phones and the charge of a home battery.",
+          "excluded_devices": "Not reported for batteries or reachability.",
+          "home_battery_entities": "For example the highest cell temperature."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Gefahrenmelder is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "replacement_lead_months": "Lead time for detector replacement",
+          "lifetime_years": "Smoke detector lifetime",
+          "test_interval_months": "Function test interval",
+          "test_lead_days": "Reminder before a test",
+          "battery_threshold": "Battery low below",
+          "offline_minutes": "Unreachable after",
+          "monitored_platforms": "Check reachability for",
+          "battery_excluded_platforms": "Ignore batteries of",
+          "excluded_devices": "Exclude devices",
+          "home_battery_entities": "Home battery temperature sensors",
+          "home_battery_warning": "Home battery warning from",
+          "home_battery_alarm": "Home battery alarm from"
+        },
+        "data_description": {
+          "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
+          "lifetime_years": "10 years per DIN 14676.",
+          "test_interval_months": "Time between two tests with the test button.",
+          "test_lead_days": "How long before the due date a test shows under upcoming.",
+          "offline_minutes": "A device is reported only after this time.",
+          "monitored_platforms": "Devices of these integrations are reported when unreachable. Detectors, cameras, sirens and alarm panels are always checked.",
+          "battery_excluded_platforms": "For example phones and the charge of a home battery.",
+          "excluded_devices": "Not reported for batteries or reachability.",
+          "home_battery_entities": "For example the highest cell temperature."
+        }
+      }
+    },
+    "error": {
+      "alarm_below_warning": "The alarm must be at least the warning temperature."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "ok": "OK",
+          "wartung": "Maintenance",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "rauch": {
+        "name": "Smoke",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "wasser": {
+        "name": "Water",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "hausakku": {
+        "name": "Home battery",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "batterien": {
+        "name": "Batteries",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "erreichbarkeit": {
+        "name": "Reachability",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      }
+    },
+    "button": {
+      "acknowledge": {
+        "name": "Acknowledge"
+      }
+    },
+    "todo": {
+      "maintenance": {
+        "name": "Maintenance"
+      }
+    }
+  }
+}
