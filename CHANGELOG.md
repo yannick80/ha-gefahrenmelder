@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- Room temperatures from the temperature sensor chosen in each area's settings: fast rise
+  (warning; with smoke or an overheated detector in the same room a fire alarm), fire suspected
+  from 50 °C, too hot from 35 °C (not in rooms that get hot in summer), frost below 10 °C in heated
+  and below 3 °C in unheated rooms. An area with a thermostat counts as heated; outdoor areas are
+  skipped. New tile and sensor "Temperatur".
+- Options for all thresholds, outdoor areas and rooms that get hot in summer. Existing setups get
+  outdoor areas and the attic suggested by area name once.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added

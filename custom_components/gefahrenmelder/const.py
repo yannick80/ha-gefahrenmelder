@@ -21,6 +21,15 @@ CONF_EXCLUDED_DEVICES = "excluded_devices"
 CONF_HOME_BATTERY_ENTITIES = "home_battery_entities"
 CONF_HOME_BATTERY_WARNING = "home_battery_warning"
 CONF_HOME_BATTERY_ALARM = "home_battery_alarm"
+CONF_RISE_KELVIN = "rise_kelvin"
+CONF_RISE_MINUTES = "rise_minutes"
+CONF_RISE_MIN_TEMP = "rise_min_temp"
+CONF_HEAT_WARNING = "heat_warning"
+CONF_FIRE_TEMP = "fire_temp"
+CONF_FROST_HEATED = "frost_heated"
+CONF_FROST_UNHEATED = "frost_unheated"
+CONF_OUTDOOR_AREAS = "outdoor_areas"
+CONF_HOT_AREAS = "hot_areas"
 
 DEFAULTS = {
     CONF_REPLACEMENT_LEAD_MONTHS: 6,
@@ -46,7 +55,23 @@ DEFAULTS = {
     CONF_HOME_BATTERY_ENTITIES: [],
     CONF_HOME_BATTERY_WARNING: 45,
     CONF_HOME_BATTERY_ALARM: 55,
+    # Indoor rooms of a real house rose at most 1.5 K in 10 minutes over 10 days.
+    CONF_RISE_KELVIN: 3.0,
+    CONF_RISE_MINUTES: 10,
+    CONF_RISE_MIN_TEMP: 28,
+    CONF_HEAT_WARNING: 35,
+    CONF_FIRE_TEMP: 50,
+    CONF_FROST_HEATED: 10,
+    CONF_FROST_UNHEATED: 3,
+    CONF_OUTDOOR_AREAS: [],
+    CONF_HOT_AREAS: [],
 }
+
+# Area names suggested in the setup (as a suggestion only; the user confirms them).
+OUTDOOR_AREA_RE = r"au(ss|ß)en|terr?asse|balkon|garten|carport|hof|einfahrt|outdoor|garden|patio|terrace|balcony|yard"
+HOT_AREA_RE = r"dachboden|speicher|spitzboden|attic|loft"
+
+TEMP_HISTORY = timedelta(minutes=60)
 
 UPDATE_INTERVAL = timedelta(minutes=1)
 HISTORY_DAYS = 60

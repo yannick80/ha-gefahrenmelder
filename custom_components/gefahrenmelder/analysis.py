@@ -22,10 +22,11 @@ _RANK = {ALARM: 4, WARNING: 3, MAINTENANCE: 2, UPCOMING: 1, OK: 0}
 # Categories = tiles on the card, in this order.
 SMOKE = "rauch"
 WATER = "wasser"
+TEMPERATURE = "temperatur"
 HOME_BATTERY = "hausakku"
 BATTERIES = "batterien"
 CONNECTIVITY = "erreichbarkeit"
-CATEGORIES = [SMOKE, WATER, HOME_BATTERY, BATTERIES, CONNECTIVITY]
+CATEGORIES = [SMOKE, WATER, TEMPERATURE, HOME_BATTERY, BATTERIES, CONNECTIVITY]
 
 UNAVAILABLE = "unavailable"
 UNKNOWN = "unknown"
@@ -122,6 +123,24 @@ class Settings:
     home_battery_entities: List[str] = field(default_factory=list)
     home_battery_warning: float = 45.0
     home_battery_alarm: float = 55.0
+    rise_kelvin: float = 3.0
+    rise_minutes: int = 10
+    rise_min_temp: float = 28.0
+    heat_warning: float = 35.0
+    fire_temp: float = 50.0
+    frost_heated: float = 10.0
+    frost_unheated: float = 3.0
+
+
+@dataclass
+class Room:
+    """An area with its temperature sensor (the one chosen in the area settings)."""
+
+    name: str
+    sensor: Optional[Entity] = None
+    heated: bool = True
+    outdoor: bool = False
+    hot: bool = False  # gets hot in summer (attic): no heat warning
 
 
 @dataclass
@@ -421,6 +440,88 @@ def _home_battery(
     return min(values), max(values)
 
 
+# --- room temperatures ----------------------------------------------------------------------
+
+
+def _rise(
+    history: List[Tuple[datetime, float]], value: float, now: datetime, minutes: int
+) -> Tuple[float, int]:
+    """Rise of ``value`` over the lowest value of the last ``minutes``, and since when."""
+    start = now - timedelta(minutes=minutes)
+    window = [(t, v) for t, v in history if t >= start]
+    if not window:
+        return 0.0, 0
+    low_time, low = min(window, key=lambda p: (p[1], p[0]))
+    return value - low, max(1, round((now - low_time).total_seconds() / 60))
+
+
+def _temperatures(
+    rooms: List[Room],
+    history: Dict[str, List[Tuple[datetime, float]]],
+    now: datetime,
+    settings: Settings,
+    out: List[Dict[str, Any]],
+) -> int:
+    """R3–R5 and R7. Returns the number of rooms checked."""
+    # Smoke or an overheated detector in the same room confirms a fire suspicion.
+    confirmed = {m["area"] for m in out if m["kind"] in ("smoke", "overheated") and m["area"]}
+    checked = 0
+    for room in rooms:
+        sensor = room.sensor
+        value = sensor.number() if sensor else None
+        if room.outdoor or sensor is None or value is None:
+            continue
+        checked += 1
+        temp = f"{_fmt_number(value)} °C"
+        rise, minutes = _rise(history.get(sensor.entity_id, []), value, now, settings.rise_minutes)
+        rising = rise >= settings.rise_kelvin and value >= settings.rise_min_temp
+        rise_text = f"+{_fmt_number(rise)} K in {minutes} min · {temp}"
+
+        def add(
+            kind: str,
+            level: str,
+            title: str,
+            detail: str,
+            group: str,
+            room: Room = room,
+            sensor: Entity = sensor,
+        ) -> None:
+            out.append(
+                _message(
+                    f"{kind}:{room.name}",
+                    TEMPERATURE,
+                    level,
+                    kind,
+                    f"{title}: {room.name}",
+                    detail,
+                    group=group,
+                    unit="Räume",
+                    entity=sensor,
+                    area=room.name,
+                    since=sensor.last_changed,
+                )
+            )
+
+        if value >= settings.fire_temp:
+            add("fire", ALARM, "Brandverdacht", f"{temp} gemessen", "Brandverdacht")
+        elif rising and room.name in confirmed:
+            add("fire", ALARM, "Brandverdacht", rise_text, "Brandverdacht")
+        elif rising:
+            add("temp_rise", WARNING, "Temperaturanstieg", rise_text, "Temperaturanstieg")
+        elif not room.hot and value >= settings.heat_warning:
+            add("heat", WARNING, "Übertemperatur", temp, "Übertemperatur")
+        limit = settings.frost_heated if room.heated else settings.frost_unheated
+        if value < limit:
+            add(
+                "frost",
+                WARNING,
+                "Frostgefahr",
+                f"{temp} · unter {_fmt_number(limit)} °C",
+                "Frostgefahr",
+            )
+    return checked
+
+
 # --- batteries ------------------------------------------------------------------------------
 
 
@@ -591,12 +692,20 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def analyse(devices: List[Device], now: datetime, settings: Settings) -> Result:
+def analyse(
+    devices: List[Device],
+    now: datetime,
+    settings: Settings,
+    rooms: Optional[List[Room]] = None,
+    history: Optional[Dict[str, List[Tuple[datetime, float]]]] = None,
+) -> Result:
     messages: List[Dict[str, Any]] = []
     entities = {e.entity_id: e for d in devices for e in d.entities}
+    rooms = rooms or []
 
     detectors = _hazards(devices, messages)
     replacement = _detector_maintenance(devices, detectors[SMOKE], now, settings, messages)
+    rooms_checked = _temperatures(rooms, history or {}, now, settings, messages)
     temps = _home_battery(entities, settings, messages)
     battery_devices = _batteries(devices, settings, messages)
     home_battery_devices = {
@@ -634,6 +743,25 @@ def analyse(devices: List[Device], now: datetime, settings: Settings) -> Result:
         hazard_tile(SMOKE, "Rauch", "mdi:smoke-detector"),
         hazard_tile(WATER, "Wasser", "mdi:water"),
     ]
+    if rooms_checked:
+        own = [m for m in messages if m["category"] == TEMPERATURE]
+        acute = [m for m in own if m["level"] in (ALARM, WARNING)]
+        categories.append(
+            _tile(
+                TEMPERATURE,
+                "Temperatur",
+                "mdi:thermometer",
+                messages,
+                _places(acute) if acute else "normal",
+                acute[0]["detail"]
+                if len(acute) == 1
+                else (
+                    _plural(len(acute), "Meldung", "Meldungen")
+                    if acute
+                    else f"{rooms_checked} Räume überwacht"
+                ),
+            )
+        )
     if temps is not None:
         low, high = temps
         span = _fmt_number(high) if low == high else f"{_fmt_number(low)}–{_fmt_number(high)}"
@@ -672,10 +800,14 @@ def analyse(devices: List[Device], now: datetime, settings: Settings) -> Result:
 
     counts = {level: sum(1 for m in messages if m["level"] == level) for level in LEVELS}
     status = _worst(m for m in messages if m["level"] != UPCOMING)
-    triggers = sorted(
-        e.entity_id
-        for d in devices
-        for e in d.entities
-        if e.domain == "binary_sensor" and e.device_class in HAZARD_CLASSES
-    ) + list(settings.home_battery_entities)
+    triggers = (
+        sorted(
+            e.entity_id
+            for d in devices
+            for e in d.entities
+            if e.domain == "binary_sensor" and e.device_class in HAZARD_CLASSES
+        )
+        + list(settings.home_battery_entities)
+        + sorted(r.sensor.entity_id for r in rooms if r.sensor is not None and not r.outdoor)
+    )
     return Result(status, messages, categories, counts, triggers)

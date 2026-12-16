@@ -16,6 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from homeassistant.components.todo import DOMAIN as TODO_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -23,6 +24,8 @@ from custom_components.gefahrenmelder.const import (
     CONF_HOME_BATTERY_ALARM,
     CONF_HOME_BATTERY_ENTITIES,
     CONF_HOME_BATTERY_WARNING,
+    CONF_HOT_AREAS,
+    CONF_OUTDOOR_AREAS,
     DEFAULTS,
     DOMAIN,
     EVENT_ACKNOWLEDGED,
@@ -206,3 +209,70 @@ async def test_strings_equal_english(path: str) -> None:
     assert json.loads((ROOT / path).read_text()) == json.loads(
         (ROOT / "translations/en.json").read_text()
     )
+
+
+async def add_room(hass: HomeAssistant, name: str, value: str, thermostat: bool = True) -> str:
+    """An area with a temperature sensor set in its settings, optionally with a thermostat."""
+    area = ar.async_get(hass).async_create(name)
+    source = MockConfigEntry(domain="zha")
+    source.add_to_hass(hass)
+    object_id = f"{area.id}_temperature"
+    entry = er.async_get(hass).async_get_or_create(
+        "sensor", "zha", object_id, suggested_object_id=object_id, config_entry=source
+    )
+    er.async_get(hass).async_update_entity(entry.entity_id, area_id=area.id)
+    hass.states.async_set(
+        entry.entity_id, value, {"device_class": "temperature", "unit_of_measurement": "°C"}
+    )
+    ar.async_get(hass).async_update(area.id, temperature_entity_id=entry.entity_id)
+    if thermostat:
+        climate = er.async_get(hass).async_get_or_create("climate", "zha", f"{area.id}_climate")
+        er.async_get(hass).async_update_entity(climate.entity_id, area_id=area.id)
+    return entry.entity_id
+
+
+async def test_room_temperature_rise_and_frost(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-12-16T12:00:00+00:00")
+    kitchen = await add_room(hass, "Küche", "26")
+    await add_room(hass, "Garage", "2", thermostat=False)
+    await add_room(hass, "Terrasse", "-5", thermostat=False)
+    await setup(hass, {CONF_OUTDOOR_AREAS: ["terrasse"]})
+    status_id = entity_id(hass, "sensor", "status")
+    kinds = lambda: sorted(m["kind"] for m in hass.states.get(status_id).attributes["messages"])  # noqa: E731
+    assert kinds() == ["frost"]
+    assert hass.states.get(entity_id(hass, "sensor", "temperatur")).state == "warnung"
+
+    freezer.tick(240)
+    hass.states.async_set(
+        kitchen, "28.5", {"device_class": "temperature", "unit_of_measurement": "°C"}
+    )
+    await hass.async_block_till_done()
+    freezer.tick(240)
+    hass.states.async_set(
+        kitchen, "30.5", {"device_class": "temperature", "unit_of_measurement": "°C"}
+    )
+    await hass.async_block_till_done()
+    await hass.config_entries.async_entries(DOMAIN)[0].runtime_data.async_refresh()
+    assert kinds() == ["frost", "temp_rise"]
+
+
+async def test_migration_suggests_outdoor_and_hot_areas(hass: HomeAssistant) -> None:
+    ar.async_get(hass).async_create("Terrasse")
+    ar.async_get(hass).async_create("Dachboden")
+    ar.async_get(hass).async_create("Küche")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=1,
+        options={
+            **{k: v for k, v in DEFAULTS.items() if k not in (CONF_OUTDOOR_AREAS, CONF_HOT_AREAS)}
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 2
+    assert entry.options[CONF_OUTDOOR_AREAS] == ["terrasse"]
+    assert entry.options[CONF_HOT_AREAS] == ["dachboden"]

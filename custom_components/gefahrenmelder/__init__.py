@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_FILE, CARD_URL, DOMAIN
+from .const import CARD_FILE, CARD_URL, CONF_HOT_AREAS, CONF_OUTDOOR_AREAS, DOMAIN
 from .coordinator import GefahrenmelderConfigEntry, GefahrenmelderCoordinator
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.TODO]
@@ -42,6 +42,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     # The version in the query makes browsers load a new card after an update.
     add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: GefahrenmelderConfigEntry) -> bool:
+    """1.1 → 1.2: room temperatures arrived; suggest outdoor and hot areas once."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        from .config_flow import suggestions  # noqa: PLC0415 – avoids a cycle at import
+
+        suggested = suggestions(hass)
+        options = {**entry.options}
+        for key in (CONF_OUTDOOR_AREAS, CONF_HOT_AREAS):
+            options.setdefault(key, suggested[key])
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
     return True
 
 

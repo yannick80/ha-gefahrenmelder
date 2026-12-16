@@ -9,6 +9,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -25,6 +26,7 @@ from .analysis import (
     Device,
     Entity,
     Result,
+    Room,
     Settings,
     analyse,
 )
@@ -32,6 +34,15 @@ from .const import (
     CONF_BATTERY_EXCLUDED_PLATFORMS,
     CONF_BATTERY_THRESHOLD,
     CONF_EXCLUDED_DEVICES,
+    CONF_FIRE_TEMP,
+    CONF_FROST_HEATED,
+    CONF_FROST_UNHEATED,
+    CONF_HEAT_WARNING,
+    CONF_HOT_AREAS,
+    CONF_OUTDOOR_AREAS,
+    CONF_RISE_KELVIN,
+    CONF_RISE_MIN_TEMP,
+    CONF_RISE_MINUTES,
     CONF_HOME_BATTERY_ALARM,
     CONF_HOME_BATTERY_ENTITIES,
     CONF_HOME_BATTERY_WARNING,
@@ -48,6 +59,7 @@ from .const import (
     EVENT_MESSAGE,
     EVENT_RESOLVED,
     HISTORY_DAYS,
+    TEMP_HISTORY,
     UPDATE_INTERVAL,
 )
 
@@ -84,7 +96,64 @@ def settings_from(options: dict[str, Any]) -> Settings:
         home_battery_entities=list(opt[CONF_HOME_BATTERY_ENTITIES]),
         home_battery_warning=float(opt[CONF_HOME_BATTERY_WARNING]),
         home_battery_alarm=float(opt[CONF_HOME_BATTERY_ALARM]),
+        rise_kelvin=float(opt[CONF_RISE_KELVIN]),
+        rise_minutes=int(opt[CONF_RISE_MINUTES]),
+        rise_min_temp=float(opt[CONF_RISE_MIN_TEMP]),
+        heat_warning=float(opt[CONF_HEAT_WARNING]),
+        fire_temp=float(opt[CONF_FIRE_TEMP]),
+        frost_heated=float(opt[CONF_FROST_HEATED]),
+        frost_unheated=float(opt[CONF_FROST_UNHEATED]),
     )
+
+
+def _entity(hass: HomeAssistant, entity_id: str | None) -> Entity | None:
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None:
+        return None
+    entry = er.async_get(hass).async_get(state.entity_id)
+    return Entity(
+        entity_id=state.entity_id,
+        platform=entry.platform if entry else "",
+        state=state.state,
+        device_class=state.attributes.get("device_class"),
+        unit=state.attributes.get("unit_of_measurement"),
+        last_changed=state.last_changed,
+    )
+
+
+def build_rooms(hass: HomeAssistant, options: dict[str, Any]) -> list[Room]:
+    """Areas with the temperature sensor chosen in their settings.
+
+    An area counts as heated when it has a climate entity (thermostat).
+    """
+    opt = {**DEFAULTS, **options}
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    heated: set[str] = set()
+    for entry in ent_reg.entities.values():
+        if entry.domain != CLIMATE_DOMAIN or entry.disabled_by:
+            continue
+        area_id = entry.area_id
+        if area_id is None and entry.device_id:
+            device = dev_reg.async_get(entry.device_id)
+            area_id = device.area_id if device else None
+        if area_id:
+            heated.add(area_id)
+    rooms = []
+    for area in ar.async_get(hass).async_list_areas():
+        sensor_id = getattr(area, "temperature_entity_id", None)
+        if not sensor_id:
+            continue
+        rooms.append(
+            Room(
+                name=area.name,
+                sensor=_entity(hass, sensor_id),
+                heated=area.id in heated,
+                outdoor=area.id in opt[CONF_OUTDOOR_AREAS],
+                hot=area.id in opt[CONF_HOT_AREAS],
+            )
+        )
+    return rooms
 
 
 def build_devices(hass: HomeAssistant, extra_entities: list[str]) -> list[Device]:
@@ -161,6 +230,8 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
         self._known: dict[str, dict[str, Any]] | None = None
         self._tracked: tuple[str, ...] = ()
         self._unsub_states: CALLBACK_TYPE | None = None
+        self._temp_history: dict[str, list[tuple[datetime, float]]] = {}
+        self._temp_entities: set[str] = set()
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
@@ -195,13 +266,44 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
             )
 
     @callback
+    def _record(self, entity_id: str, value: str, when: datetime) -> None:
+        """Keep the last hour of a room temperature for the rise rule."""
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return
+        points = self._temp_history.setdefault(entity_id, [])
+        if points and points[-1] == (when, number):
+            return
+        points.append((when, number))
+        cutoff = when - TEMP_HISTORY
+        while points and points[0][0] < cutoff:
+            points.pop(0)
+
+    @callback
     def _state_changed(self, event: Event[EventStateChangedData]) -> None:
+        new = event.data["new_state"]
+        if new is not None and event.data["entity_id"] in self._temp_entities:
+            self._record(event.data["entity_id"], new.state, new.last_changed)
         self.hass.async_create_task(self.async_request_refresh())
 
     async def _async_update_data(self) -> GefahrenmelderData:
         now = dt_util.utcnow()
-        settings = settings_from(dict(self.config_entry.options))
-        result = analyse(build_devices(self.hass, settings.home_battery_entities), now, settings)
+        options = dict(self.config_entry.options)
+        settings = settings_from(options)
+        rooms = build_rooms(self.hass, options)
+        self._temp_entities = {r.sensor.entity_id for r in rooms if r.sensor and not r.outdoor}
+        for room in rooms:
+            # Seeds the buffer after a start; later points come from state events.
+            if room.sensor and room.sensor.entity_id not in self._temp_history:
+                self._record(room.sensor.entity_id, room.sensor.state, now)
+        result = analyse(
+            build_devices(self.hass, settings.home_battery_entities),
+            now,
+            settings,
+            rooms,
+            self._temp_history,
+        )
         self._track(result.trigger_entities)
         self._update_known(result, now)
         return GefahrenmelderData(
