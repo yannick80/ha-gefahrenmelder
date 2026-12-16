@@ -4,7 +4,7 @@
 // Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
 // Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const DOMAIN = "gefahrenmelder";
 
 const SECTIONS = [
@@ -143,6 +143,14 @@ function model(stateObj, now, filter) {
   return { badge: badge, tiles: tiles, sections: sections, acute: acute, filter: filter, now: now };
 }
 
+function splitTiles(tiles, layout) {
+  // Compact: only tiles with a warning or alarm stay big; the others become chips
+  if (layout === "tiles") return { big: tiles, chips: [] };
+  const big = tiles.filter((t) => t.state === "alarm" || t.state === "warnung");
+  const chips = tiles.filter((t) => t.state !== "alarm" && t.state !== "warnung");
+  return { big: big, chips: chips };
+}
+
 function groupWhen(row, now) {
   const labels = row.messages.map((m) => when(m, now)).filter((x) => x);
   if (labels.indexOf("überfällig") >= 0) return "überfällig";
@@ -177,7 +185,16 @@ const STYLE = `
   .tile { box-sizing: border-box; width: calc(33.333% - 8px); margin: 4px; padding: 10px 12px;
     border-radius: 10px; background: rgba(127, 127, 127, 0.1); cursor: pointer; min-width: 0;
     border: 2px solid transparent; }
-  .narrow .tile { width: calc(50% - 8px); }
+  .narrow .tile, .tiles.n2 .tile { width: calc(50% - 8px); }
+  .tiles.n1 .tile { width: calc(100% - 8px); }
+  .chips { display: flex; flex-wrap: wrap; margin: 4px -4px 0; }
+  .chip { display: inline-flex; align-items: center; margin: 4px; padding: 4px 10px 4px 8px; border-radius: 16px;
+    font-size: 13px; background: rgba(127, 127, 127, 0.1); cursor: pointer; border: 1px solid transparent; }
+  .chip ha-icon { --mdc-icon-size: 16px; margin-right: 5px; }
+  .chip.ok ha-icon { color: var(--gm-ok); }
+  .chip.info ha-icon { color: var(--gm-info); }
+  .chip.sel { border-color: var(--primary-color); }
+  .chipinfo { font-size: 13px; color: var(--secondary-text-color); margin: 6px 2px 0; }
   .tile.sel { border-color: var(--primary-color); }
   .lbl { display: flex; align-items: center; font-size: 13px; color: var(--secondary-text-color); }
   .lbl ha-icon { --mdc-icon-size: 16px; margin-right: 6px; }
@@ -228,6 +245,9 @@ class GefahrenmelderCard extends HTMLElement {
     if (config === null || config === undefined) config = {};
     if (typeof config !== "object") throw new Error("Invalid configuration");
     if (config.entity !== undefined && typeof config.entity !== "string") throw new Error("'entity' must be a string");
+    if (config.layout !== undefined && config.layout !== "compact" && config.layout !== "tiles") {
+      throw new Error("'layout' must be compact or tiles");
+    }
     this._config = Object.assign({}, config);
     this._signature = "";
     if (this._hass) this._safeUpdate();
@@ -341,8 +361,14 @@ class GefahrenmelderCard extends HTMLElement {
     head.appendChild(el("span", "badge " + data.badge.cls, data.badge.text));
     card.appendChild(head);
 
-    const tiles = el("div", "tiles");
-    data.tiles.forEach((t) => {
+    const split = splitTiles(data.tiles, this._config.layout);
+    const toggle = (key) => {
+      this._filter = this._filter === key ? null : key;
+      this._signature = "";
+      this._safeUpdate();
+    };
+    const tiles = el("div", "tiles" + (split.chips.length && split.big.length < 3 ? " n" + split.big.length : ""));
+    split.big.forEach((t) => {
       const tile = el("div", "tile " + t.state + (this._filter === t.key ? " sel" : ""));
       const lbl = el("div", "lbl");
       lbl.appendChild(icon(t.icon || "mdi:shield"));
@@ -350,14 +376,23 @@ class GefahrenmelderCard extends HTMLElement {
       tile.appendChild(lbl);
       tile.appendChild(el("div", "val", t.value));
       tile.appendChild(el("div", "sub", t.detail));
-      tile.addEventListener("click", () => {
-        this._filter = this._filter === t.key ? null : t.key;
-        this._signature = "";
-        this._safeUpdate();
-      });
+      tile.addEventListener("click", () => toggle(t.key));
       tiles.appendChild(tile);
     });
-    card.appendChild(tiles);
+    if (split.big.length) card.appendChild(tiles);
+    if (split.chips.length) {
+      const chips = el("div", "chips");
+      split.chips.forEach((t) => {
+        const chip = el("span", "chip " + t.state + (this._filter === t.key ? " sel" : ""));
+        chip.appendChild(icon(t.icon || "mdi:shield"));
+        chip.appendChild(el("span", "", t.label));
+        chip.addEventListener("click", () => toggle(t.key));
+        chips.appendChild(chip);
+      });
+      card.appendChild(chips);
+      const chosen = split.chips.filter((t) => t.key === this._filter)[0];
+      if (chosen) card.appendChild(el("div", "chipinfo", chosen.label + ": " + chosen.value + " · " + chosen.detail));
+    }
 
     let rowCount = 0;
     data.sections.forEach((s) => {
@@ -451,6 +486,7 @@ if (typeof module !== "undefined" && module && module.exports) {
     model: model,
     places: places,
     rowsFor: rowsFor,
+    splitTiles: splitTiles,
     statusEntity: statusEntity,
     when: when,
   };

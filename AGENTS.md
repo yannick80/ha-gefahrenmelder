@@ -25,7 +25,8 @@ tests/
                       device faults, humidity, warnings and windows)
   test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list,
                       room temperatures, entry migration, humidity streak
-  card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019
+  card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019,
+                      compact layout (chips) and layout: tiles
 ```
 
 ## Rules
