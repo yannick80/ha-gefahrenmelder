@@ -1,0 +1,450 @@
+(function () {
+"use strict";
+
+// Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
+// Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
+
+const VERSION = "0.1.0";
+const DOMAIN = "gefahrenmelder";
+
+const SECTIONS = [
+  { level: "alarm", title: "Alarm" },
+  { level: "warnung", title: "Jetzt" },
+  { level: "wartung", title: "Wartung" },
+  { level: "demnaechst", title: "Demnächst" },
+];
+const GROUP_FROM = 3; // this many messages of one kind collapse into one row
+
+const KIND_ICONS = {
+  smoke: "mdi:smoke-detector-alert",
+  gas: "mdi:gas-cylinder",
+  carbon_monoxide: "mdi:molecule-co",
+  moisture: "mdi:water-alert",
+  replace: "mdi:smoke-detector-variant",
+  smoke_test: "mdi:smoke-detector-variant",
+  comm_test: "mdi:access-point-check",
+  fault: "mdi:smoke-detector-variant-alert",
+  overheated: "mdi:fire-alert",
+  dirt: "mdi:smoke-detector-variant-alert",
+  home_battery: "mdi:home-battery-outline",
+  battery: "mdi:battery-10",
+  offline: "mdi:lan-disconnect",
+};
+
+// ------------------------------------------------------------ helpers (DOM-free)
+
+function findEntity(hass, platformKey, fallback) {
+  const entities = (hass && hass.entities) || {};
+  for (const id of Object.keys(entities)) {
+    const e = entities[id];
+    if (e && e.platform === DOMAIN && e.translation_key === platformKey) return id;
+  }
+  return fallback;
+}
+
+function statusEntity(hass, config) {
+  if (config && config.entity) return config.entity;
+  return findEntity(hass, "status", "sensor.gefahrenmelder_status");
+}
+
+function pad(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+
+function parseDay(iso) {
+  // "2027-06-01" → local midnight
+  const p = String(iso).split("-");
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+function duration(ms) {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  if (min < 60) return min + " min";
+  const h = Math.floor(min / 60);
+  if (h < 48) return h + " h";
+  return Math.floor(h / 24) + " Tage";
+}
+
+function when(message, now) {
+  if (message.level === "alarm" || message.level === "warnung") {
+    return message.since ? duration(now - new Date(message.since).getTime()) : "";
+  }
+  if (!message.due) return message.level === "wartung" ? "fällig" : "";
+  const due = parseDay(message.due);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  if (message.level === "wartung" && due.getTime() <= today.getTime()) return "überfällig";
+  if (message.due_format === "month") return pad(due.getMonth() + 1) + "/" + due.getFullYear();
+  return pad(due.getDate()) + "." + pad(due.getMonth() + 1) + "." + due.getFullYear();
+}
+
+function rowsFor(messages) {
+  // Keeps the order; kinds with GROUP_FROM or more messages become one group row
+  const byKind = {};
+  messages.forEach((m) => {
+    (byKind[m.kind] = byKind[m.kind] || []).push(m);
+  });
+  const rows = [];
+  const done = {};
+  messages.forEach((m) => {
+    const same = byKind[m.kind];
+    if (same.length < GROUP_FROM) {
+      rows.push({ type: "single", message: m });
+      return;
+    }
+    if (done[m.kind]) return;
+    done[m.kind] = true;
+    rows.push({ type: "group", kind: m.kind, messages: same });
+  });
+  return rows;
+}
+
+function places(messages, max) {
+  const out = [];
+  messages.forEach((m) => {
+    if (m.area && out.indexOf(m.area) < 0) out.push(m.area);
+  });
+  if (out.length <= max) return out.join(", ");
+  return out.slice(0, max).join(", ") + " +" + (out.length - max);
+}
+
+function model(stateObj, now, filter) {
+  const attrs = (stateObj && stateObj.attributes) || {};
+  const messages = Array.isArray(attrs.messages) ? attrs.messages : [];
+  const tiles = Array.isArray(attrs.categories) ? attrs.categories : [];
+  const shown = filter ? messages.filter((m) => m.category === filter) : messages;
+  const alarms = messages.filter((m) => m.level === "alarm");
+  // Count rows as shown (a group of 14 tests is one hint), not single messages
+  const open = rowsFor(messages.filter((m) => m.level === "warnung")).length +
+    rowsFor(messages.filter((m) => m.level === "wartung")).length;
+  let badge;
+  if (alarms.length) {
+    const acked = alarms.every((m) => m.acknowledged);
+    badge = { cls: acked ? "warn" : "err", text: acked ? "Alarm quittiert" : "ALARM" };
+  } else if (open) {
+    badge = { cls: "warn", text: open === 1 ? "1 Hinweis" : open + " Hinweise" };
+  } else {
+    badge = { cls: "ok", text: "Alles ok" };
+  }
+  const sections = [];
+  SECTIONS.forEach((s) => {
+    const list = shown.filter((m) => m.level === s.level);
+    if (list.length) sections.push({ level: s.level, title: s.title, rows: rowsFor(list) });
+  });
+  const acute = shown.some((m) => m.level !== "demnaechst");
+  return { badge: badge, tiles: tiles, sections: sections, acute: acute, filter: filter, now: now };
+}
+
+function groupWhen(row, now) {
+  const labels = row.messages.map((m) => when(m, now)).filter((x) => x);
+  if (labels.indexOf("überfällig") >= 0) return "überfällig";
+  return labels[0] || "";
+}
+
+// ------------------------------------------------------------ DOM
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  return e;
+}
+
+function icon(name) {
+  const i = el("ha-icon");
+  i.setAttribute("icon", name);
+  return i;
+}
+
+const STYLE = `
+  ha-card { padding: 16px; }
+  .head { display: flex; align-items: center; margin-bottom: 12px; }
+  .head ha-icon { color: var(--secondary-text-color); margin-right: 10px; }
+  .title { flex: 1; font-size: 20px; }
+  .badge { font-size: 14px; padding: 3px 10px; border-radius: 12px; white-space: nowrap; }
+  .badge.ok { color: var(--gm-ok); background: rgba(67, 160, 71, 0.15); }
+  .badge.warn { color: var(--gm-warn); background: rgba(255, 166, 0, 0.15); }
+  .badge.err { color: #fff; background: var(--gm-err); }
+  .tiles { display: flex; flex-wrap: wrap; margin: 0 -4px; }
+  .tile { box-sizing: border-box; width: calc(33.333% - 8px); margin: 4px; padding: 10px 12px;
+    border-radius: 10px; background: rgba(127, 127, 127, 0.1); cursor: pointer; min-width: 0;
+    border: 2px solid transparent; }
+  .narrow .tile { width: calc(50% - 8px); }
+  .tile.sel { border-color: var(--primary-color); }
+  .lbl { display: flex; align-items: center; font-size: 13px; color: var(--secondary-text-color); }
+  .lbl ha-icon { --mdc-icon-size: 16px; margin-right: 6px; }
+  .val { font-size: 17px; margin-top: 2px; }
+  .val, .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 12px; color: var(--secondary-text-color); }
+  .tile.ok .lbl ha-icon { color: var(--gm-ok); }
+  .tile.info .lbl ha-icon { color: var(--gm-info); }
+  .tile.warnung { background: rgba(255, 166, 0, 0.16); }
+  .tile.warnung .lbl, .tile.warnung .sub { color: var(--gm-warn); }
+  .tile.alarm { background: var(--gm-err); color: #fff; }
+  .tile.alarm .lbl, .tile.alarm .sub { color: #fff; }
+  .sec { font-size: 14px; color: var(--secondary-text-color); margin: 16px 0 4px; }
+  .row { display: flex; align-items: center; padding: 6px 0; cursor: pointer; }
+  .row > ha-icon { flex: none; margin-right: 14px; }
+  .txt { flex: 1; min-width: 0; }
+  .t1 { font-size: 15px; }
+  .t2 { font-size: 13px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .when { font-size: 14px; margin-left: 8px; white-space: nowrap; }
+  .alarm > ha-icon, .alarm .when { color: var(--gm-err); }
+  .warnung > ha-icon, .warnung .when { color: var(--gm-warn); }
+  .wartung > ha-icon { color: var(--gm-info); }
+  .demnaechst > ha-icon { color: var(--secondary-text-color); }
+  .child { padding-left: 38px; }
+  .ack { margin-left: 8px; font: inherit; font-size: 13px; border: 1px solid var(--gm-err); color: var(--gm-err);
+    background: none; border-radius: 14px; padding: 3px 10px; cursor: pointer; }
+  .acked { margin-left: 8px; font-size: 13px; color: var(--secondary-text-color); }
+  .allok { display: flex; align-items: center; color: var(--secondary-text-color); font-size: 14px; margin-top: 14px; }
+  .allok ha-icon { color: var(--gm-ok); margin-right: 10px; }
+  .hint { color: var(--secondary-text-color); }
+`;
+
+class GefahrenmelderCard extends HTMLElement {
+  static getStubConfig() {
+    return {};
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._signature = "";
+    this._filter = null;
+    this._open = {};
+    this._narrow = false;
+  }
+
+  setConfig(config) {
+    if (config === null || config === undefined) config = {};
+    if (typeof config !== "object") throw new Error("Invalid configuration");
+    if (config.entity !== undefined && typeof config.entity !== "string") throw new Error("'entity' must be a string");
+    this._config = Object.assign({}, config);
+    this._signature = "";
+    if (this._hass) this._safeUpdate();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._config) this._safeUpdate();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  getCardSize() {
+    return 4 + (this._rowCount || 0);
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => {
+      if (this._hass && this._config) this._safeUpdate();
+    }, 30000);
+    if (typeof ResizeObserver !== "undefined" && !this._ro) {
+      this._ro = new ResizeObserver((entries) => {
+        const narrow = entries[0].contentRect.width < 420;
+        if (narrow !== this._narrow) {
+          this._narrow = narrow;
+          this._signature = "";
+          this._safeUpdate();
+        }
+      });
+      this._ro.observe(this);
+    }
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    if (this._ro) {
+      this._ro.disconnect();
+      this._ro = null;
+    }
+  }
+
+  _safeUpdate() {
+    try {
+      this._update();
+    } catch (e) {
+      console.error("gefahrenmelder-card: render failed", e);
+      this._showMessage("gefahrenmelder-card: " + ((e && e.message) || e));
+    }
+  }
+
+  _update() {
+    const now = Date.now();
+    const id = statusEntity(this._hass, this._config);
+    const stateObj = this._hass.states[id];
+    if (!stateObj) {
+      const sig = "missing:" + id;
+      if (sig === this._signature) return;
+      this._signature = sig;
+      this._showMessage("Gefahrenmelder nicht gefunden (" + id + "). Ist die Integration eingerichtet?");
+      return;
+    }
+    const data = model(stateObj, now, this._filter);
+    const sig = JSON.stringify([stateObj.last_updated, stateObj.attributes.messages, stateObj.attributes.categories,
+      this._filter, this._open, this._narrow, this._config, Math.floor(now / 60000)]);
+    if (sig === this._signature) return;
+    this._signature = sig;
+    this._render(data);
+  }
+
+  _shell() {
+    const root = this.shadowRoot;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    const style = el("style");
+    style.textContent = STYLE;
+    root.appendChild(style);
+    const card = el("ha-card", this._narrow ? "narrow" : "");
+    card.style.setProperty("--gm-ok", "var(--success-color, #43a047)");
+    card.style.setProperty("--gm-warn", "var(--warning-color, #ffa600)");
+    card.style.setProperty("--gm-err", "var(--error-color, #db4437)");
+    card.style.setProperty("--gm-info", "var(--info-color, #039be5)");
+    root.appendChild(card);
+    return card;
+  }
+
+  _showMessage(text) {
+    const card = this._shell();
+    card.appendChild(el("div", "hint", text));
+  }
+
+  _moreInfo(entityId) {
+    if (!entityId) return;
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: entityId }, bubbles: true, composed: true }));
+  }
+
+  _acknowledge() {
+    const button = findEntity(this._hass, "acknowledge", "button.gefahrenmelder_quittieren");
+    this._hass.callService("button", "press", { entity_id: button });
+  }
+
+  _render(data) {
+    const card = this._shell();
+    const head = el("div", "head");
+    head.appendChild(icon(data.badge.cls === "err" ? "mdi:shield-alert" : "mdi:shield-home"));
+    head.appendChild(el("span", "title", this._config.title || "Gefahrenmelder"));
+    head.appendChild(el("span", "badge " + data.badge.cls, data.badge.text));
+    card.appendChild(head);
+
+    const tiles = el("div", "tiles");
+    data.tiles.forEach((t) => {
+      const tile = el("div", "tile " + t.state + (this._filter === t.key ? " sel" : ""));
+      const lbl = el("div", "lbl");
+      lbl.appendChild(icon(t.icon || "mdi:shield"));
+      lbl.appendChild(el("span", "", t.label));
+      tile.appendChild(lbl);
+      tile.appendChild(el("div", "val", t.value));
+      tile.appendChild(el("div", "sub", t.detail));
+      tile.addEventListener("click", () => {
+        this._filter = this._filter === t.key ? null : t.key;
+        this._signature = "";
+        this._safeUpdate();
+      });
+      tiles.appendChild(tile);
+    });
+    card.appendChild(tiles);
+
+    let rowCount = 0;
+    data.sections.forEach((s) => {
+      card.appendChild(el("div", "sec", s.title));
+      s.rows.forEach((r) => {
+        if (r.type === "single") {
+          card.appendChild(this._row(r.message, data.now, false));
+          rowCount += 1;
+          return;
+        }
+        const key = s.level + ":" + r.kind;
+        const first = r.messages[0];
+        const row = el("div", "row " + s.level);
+        row.appendChild(icon(KIND_ICONS[r.kind] || "mdi:alert-circle-outline"));
+        const txt = el("div", "txt");
+        txt.appendChild(el("div", "t1", first.group || first.title));
+        txt.appendChild(el("div", "t2", r.messages.length + " " + (first.unit || "") + " · " + places(r.messages, 3)));
+        row.appendChild(txt);
+        row.appendChild(el("span", "when", groupWhen(r, data.now)));
+        row.addEventListener("click", () => {
+          this._open[key] = !this._open[key];
+          this._signature = "";
+          this._safeUpdate();
+        });
+        card.appendChild(row);
+        rowCount += 1;
+        if (this._open[key]) {
+          r.messages.forEach((m) => {
+            card.appendChild(this._row(m, data.now, true));
+            rowCount += 1;
+          });
+        }
+      });
+    });
+    this._rowCount = rowCount;
+
+    if (!data.acute) {
+      const ok = el("div", "allok");
+      ok.appendChild(icon("mdi:check-circle-outline"));
+      ok.appendChild(el("span", "", data.filter ? "Keine akuten Hinweise in diesem Bereich" : "Keine akuten Hinweise"));
+      card.appendChild(ok);
+    }
+  }
+
+  _row(m, now, child) {
+    const row = el("div", "row " + m.level + (child ? " child" : ""));
+    row.appendChild(icon(KIND_ICONS[m.kind] || "mdi:alert-circle-outline"));
+    const txt = el("div", "txt");
+    txt.appendChild(el("div", "t1", m.title));
+    txt.appendChild(el("div", "t2", m.detail));
+    row.appendChild(txt);
+    row.appendChild(el("span", "when", when(m, now)));
+    if (m.level === "alarm") {
+      if (m.acknowledged) {
+        row.appendChild(el("span", "acked", "quittiert"));
+      } else {
+        const b = el("button", "ack", "Quittieren");
+        b.addEventListener("click", (ev) => {
+          if (ev && ev.stopPropagation) ev.stopPropagation();
+          this._acknowledge();
+        });
+        row.appendChild(b);
+      }
+    }
+    row.addEventListener("click", () => this._moreInfo(m.entity_id));
+    return row;
+  }
+}
+
+if (!customElements.get("gefahrenmelder-card")) customElements.define("gefahrenmelder-card", GefahrenmelderCard);
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === "gefahrenmelder-card")) {
+  window.customCards.push({
+    type: "gefahrenmelder-card",
+    name: "Gefahrenmelder",
+    description: "Rauch, Wasser, Hausakku, Batterien und Erreichbarkeit auf einen Blick",
+    preview: true,
+    documentationURL: "https://github.com/yannick80/ha-gefahrenmelder",
+  });
+}
+
+console.info("%c gefahrenmelder-card %c " + VERSION + " ", "color:#fff;background:#555;font-weight:700", "color:#555;background:#eee");
+
+// Test hook: only active when evaluated with a CommonJS-style `module` (node tests)
+if (typeof module !== "undefined" && module && module.exports) {
+  module.exports = {
+    GefahrenmelderCard: GefahrenmelderCard,
+    VERSION: VERSION,
+    duration: duration,
+    model: model,
+    places: places,
+    rowsFor: rowsFor,
+    statusEntity: statusEntity,
+    when: when,
+  };
+}
+})();

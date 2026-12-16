@@ -1,0 +1,208 @@
+"""Home Assistant tests: flows, entities, events, acknowledge, to-do list, card.
+
+Needs pytest-homeassistant-custom-component (runs in CI).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+
+from homeassistant.components.todo import DOMAIN as TODO_DOMAIN
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.gefahrenmelder.const import (
+    CONF_HOME_BATTERY_ALARM,
+    CONF_HOME_BATTERY_ENTITIES,
+    CONF_HOME_BATTERY_WARNING,
+    DEFAULTS,
+    DOMAIN,
+    EVENT_ACKNOWLEDGED,
+    EVENT_MESSAGE,
+    EVENT_RESOLVED,
+)
+
+ROOT = Path(__file__).resolve().parent.parent / "custom_components" / DOMAIN
+
+
+def entity_id(hass: HomeAssistant, domain: str, key: str) -> str:
+    registry = er.async_get(hass)
+    for entry in registry.entities.values():
+        if entry.platform == DOMAIN and entry.domain == domain and entry.translation_key == key:
+            return entry.entity_id
+    raise AssertionError(f"no {domain} with key {key}")
+
+
+async def add_detector(
+    hass: HomeAssistant, smoke: str = "off", smoke_test: str = "unknown"
+) -> None:
+    """A smoke detector of another integration, with HCU-style translation keys."""
+    source = MockConfigEntry(domain="hcu_integration")
+    source.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id,
+        identifiers={("hcu_integration", "swsd1")},
+        name="Rauchmelder Flur",
+    )
+    ent_reg = er.async_get(hass)
+    for eid, key, state, attrs in (
+        ("binary_sensor.flur_smoke", "smoke_detector_alarm_type", smoke, {"device_class": "smoke"}),
+        (
+            "sensor.flur_letzter_rauchtest",
+            "last_smoke_test_timestamp",
+            smoke_test,
+            {"device_class": "timestamp"},
+        ),
+        ("binary_sensor.flur_low_battery", "low_bat", "off", {"device_class": "battery"}),
+    ):
+        domain, object_id = eid.split(".")
+        ent_reg.async_get_or_create(
+            domain,
+            "hcu_integration",
+            object_id,
+            suggested_object_id=object_id,
+            config_entry=source,
+            device_id=device.id,
+            translation_key=key,
+        )
+        hass.states.async_set(eid, state, attrs)
+
+
+async def setup(hass: HomeAssistant, options: dict | None = None) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Gefahrenmelder", options={**DEFAULTS, **(options or {})}
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_user_flow_creates_one_entry(hass: HomeAssistant) -> None:
+    er.async_get(hass).async_get_or_create(
+        "sensor", "alphaess", "cell", suggested_object_id="speicher_battery_max_cell_temp"
+    )
+    hass.states.async_set(
+        "sensor.speicher_battery_max_cell_temp", "18", {"device_class": "temperature"}
+    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] is FlowResultType.FORM
+    schema_keys = {str(k): k for k in result["data_schema"].schema}
+    default = schema_keys[CONF_HOME_BATTERY_ENTITIES].default()
+    assert default == ["sensor.speicher_battery_max_cell_temp"]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**DEFAULTS, CONF_HOME_BATTERY_ENTITIES: default}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_HOME_BATTERY_ENTITIES] == default
+    again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert again["type"] is FlowResultType.ABORT
+    assert again["reason"] == "single_instance_allowed"
+
+
+async def test_options_flow_checks_the_temperatures(hass: HomeAssistant) -> None:
+    entry = await setup(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    bad = {**DEFAULTS, CONF_HOME_BATTERY_WARNING: 50, CONF_HOME_BATTERY_ALARM: 40}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], bad)
+    assert result["errors"] == {CONF_HOME_BATTERY_ALARM: "alarm_below_warning"}
+    good = {**DEFAULTS, "replacement_lead_months": 9.0}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], good)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["replacement_lead_months"] == 9
+
+
+async def test_status_tiles_and_maintenance(hass: HomeAssistant) -> None:
+    await add_detector(hass)
+    await setup(hass)
+    status = hass.states.get(entity_id(hass, "sensor", "status"))
+    assert status.state == "wartung"
+    (message,) = status.attributes["messages"]
+    assert message["kind"] == "smoke_test"
+    assert message["acknowledged"] is False
+    tiles = {t["key"]: t for t in status.attributes["categories"]}
+    assert tiles["rauch"]["value"] == "1 Melder ok"
+    assert tiles["batterien"]["detail"] == "1 überwacht"
+    assert hass.states.get(entity_id(hass, "sensor", "rauch")).state == "info"
+    # No home battery configured: its sensor is unavailable
+    assert hass.states.get(entity_id(hass, "sensor", "hausakku")).state == "unavailable"
+
+
+async def test_smoke_alarm_is_immediate_and_can_be_acknowledged(hass: HomeAssistant) -> None:
+    await add_detector(hass, smoke_test="2026-06-01T13:16:14+00:00")
+    await setup(hass)
+    status_id = entity_id(hass, "sensor", "status")
+    assert hass.states.get(status_id).state == "ok"
+    messages = async_capture_events(hass, EVENT_MESSAGE)
+    acks = async_capture_events(hass, EVENT_ACKNOWLEDGED)
+    resolved = async_capture_events(hass, EVENT_RESOLVED)
+
+    hass.states.async_set("binary_sensor.flur_smoke", "on", {"device_class": "smoke"})
+    await hass.async_block_till_done()
+    status = hass.states.get(status_id)
+    assert status.state == "alarm"
+    assert [e.data["title"] for e in messages] == ["Rauch: Rauchmelder Flur"]
+
+    await hass.services.async_call(
+        "button", "press", {"entity_id": entity_id(hass, "button", "acknowledge")}, blocking=True
+    )
+    await hass.async_block_till_done()
+    status = hass.states.get(status_id)
+    assert status.attributes["messages"][0]["acknowledged"] is True
+    assert len(acks) == 1
+
+    hass.states.async_set("binary_sensor.flur_smoke", "off", {"device_class": "smoke"})
+    await hass.async_block_till_done()
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    await coordinator.async_refresh()
+    assert hass.states.get(status_id).state == "ok"
+    assert hass.states.get(status_id).attributes["acknowledged"] == []
+    assert [e.data["kind"] for e in resolved] == ["smoke"]
+
+
+async def test_todo_list_ticks_off_done_work(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-12-16T12:00:00+00:00")
+    await add_detector(hass)
+    await setup(hass)
+    todo_id = entity_id(hass, "todo", "maintenance")
+
+    async def items() -> list[dict]:
+        result = await hass.services.async_call(
+            TODO_DOMAIN, "get_items", {"entity_id": todo_id}, blocking=True, return_response=True
+        )
+        return result[todo_id]["items"]
+
+    (item,) = await items()
+    assert item["status"] == "needs_action"
+    assert item["summary"] == "Funktionstest: Rauchmelder Flur"
+
+    hass.states.async_set(
+        "sensor.flur_letzter_rauchtest", "2026-12-16T11:59:00+00:00", {"device_class": "timestamp"}
+    )
+    await hass.config_entries.async_entries(DOMAIN)[0].runtime_data.async_refresh()
+    (item,) = await items()
+    assert item["status"] == "completed"
+    assert item["description"] == "erledigt am 16.12.2026"
+
+
+async def test_card_version_matches_the_manifest() -> None:
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    card = (ROOT / "frontend" / "gefahrenmelder-card.js").read_text(encoding="utf-8")
+    assert re.search(r'const VERSION = "([^"]+)"', card).group(1) == manifest["version"]
+
+
+@pytest.mark.parametrize("path", ["strings.json", "translations/en.json"])
+async def test_strings_equal_english(path: str) -> None:
+    assert json.loads((ROOT / path).read_text()) == json.loads(
+        (ROOT / "translations/en.json").read_text()
+    )

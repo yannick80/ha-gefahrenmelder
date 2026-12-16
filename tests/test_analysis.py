@@ -1,0 +1,316 @@
+"""Rules of the pure analysis, without Home Assistant."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from custom_components.gefahrenmelder.analysis import (
+    ALARM,
+    MAINTENANCE,
+    OK,
+    UPCOMING,
+    WARNING,
+    Device,
+    Entity,
+    Settings,
+    analyse,
+)
+
+NOW = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+HOUR_AGO = NOW - timedelta(hours=1)
+
+
+def ent(entity_id, state, platform="hcu", dc=None, tk=None, unit=None, changed=HOUR_AGO, area=None):
+    return Entity(entity_id, platform, str(state), dc, tk, unit, changed, area)
+
+
+def detector(dev_id="d1", area="Küche", smoke="off", **keys):
+    entities = [ent(f"binary_sensor.{dev_id}_smoke", smoke, dc="smoke")]
+    for key, value in keys.items():
+        domain = "binary_sensor" if value in ("on", "off") else "sensor"
+        entities.append(ent(f"{domain}.{dev_id}_{key}", value, tk=key))
+    return Device(dev_id, f"Rauchmelder {area}", area, entities)
+
+
+def settings(**kw):
+    return Settings(**kw)
+
+
+def kinds(result, level=None):
+    return [m["kind"] for m in result.messages if level is None or m["level"] == level]
+
+
+def tile(result, key):
+    return next(t for t in result.categories if t["key"] == key)
+
+
+# --- hazards ---------------------------------------------------------------------------------
+
+
+def test_quiet_house_is_ok():
+    result = analyse([detector()], NOW, settings())
+    assert result.status == OK
+    assert result.messages == []
+    assert tile(result, "rauch")["value"] == "1 Melder ok"
+    assert tile(result, "rauch")["state"] == OK
+
+
+def test_smoke_is_an_alarm_with_the_room():
+    result = analyse([detector(smoke="on")], NOW, settings())
+    assert result.status == ALARM
+    (message,) = result.messages
+    assert message["title"] == "Rauch: Küche"
+    assert message["since"] == HOUR_AGO.isoformat()
+    assert tile(result, "rauch")["state"] == ALARM
+    assert tile(result, "rauch")["value"] == "Küche"
+
+
+def test_leak_seen_by_two_integrations_is_one_message_and_one_detector():
+    shelly = Device("s", "Flood", "Bad", [ent("binary_sensor.s", "on", "shelly", "moisture")])
+    matter = Device(
+        "m", "Flood (Matter)", "Bad", [ent("binary_sensor.m", "on", "matter", "moisture")]
+    )
+    other = Device(
+        "o", "Flood Keller", "Keller", [ent("binary_sensor.o", "off", "shelly", "moisture")]
+    )
+    result = analyse([shelly, matter, other], NOW, settings())
+    assert kinds(result) == ["moisture"]
+    assert tile(result, "wasser")["value"] == "Bad"
+    quiet = analyse(
+        [
+            Device("m", "x", "Bad", [ent("binary_sensor.m", "off", "matter", "moisture")]),
+            Device("s", "y", "Bad", [ent("binary_sensor.s", "off", "shelly", "moisture")]),
+            other,
+        ],
+        NOW,
+        settings(),
+    )
+    assert tile(quiet, "wasser")["value"] == "2 Melder ok"
+
+
+def test_detectors_are_triggers():
+    result = analyse([detector()], NOW, settings(home_battery_entities=["sensor.cell"]))
+    assert result.trigger_entities == ["binary_sensor.d1_smoke", "sensor.cell"]
+
+
+# --- detector maintenance ---------------------------------------------------------------------
+
+
+def test_replacement_shows_up_within_the_lead_time():
+    # 10 years = 3652.5 days; 3500 days old → due in ~152 days, inside the 182-day lead
+    result = analyse([detector(operation_days="3500")], NOW, settings())
+    (message,) = result.messages
+    assert (message["kind"], message["level"]) == ("replace", UPCOMING)
+    assert message["due_format"] == "month"
+    assert message["due"] == "2027-05-18"
+    assert result.status == OK  # upcoming work does not change the status
+    assert tile(result, "rauch")["detail"] == "Tausch ab 05/2027"
+    assert tile(result, "rauch")["state"] == "info"
+
+
+def test_replacement_lead_is_configurable():
+    result = analyse([detector(operation_days="3500")], NOW, settings(replacement_lead_days=90))
+    assert result.messages == []
+
+
+def test_replacement_overdue_is_maintenance():
+    result = analyse([detector(operation_days="3700")], NOW, settings())
+    assert kinds(result, MAINTENANCE) == ["replace"]
+    assert result.status == MAINTENANCE
+
+
+def test_age_falls_back_to_the_inclusion_date():
+    result = analyse([detector(inclusion_timestamp="2016-11-01T00:00:00+00:00")], NOW, settings())
+    assert kinds(result, MAINTENANCE) == ["replace"]
+
+
+def test_smoke_test_never_recorded_is_due():
+    result = analyse([detector(last_smoke_test_timestamp="unknown")], NOW, settings())
+    (message,) = result.messages
+    assert message["kind"] == "smoke_test"
+    assert message["level"] == MAINTENANCE
+    assert message["detail"] == "noch kein Test erfasst"
+    assert message["group"] == "Funktionstest fällig"
+
+
+def test_smoke_test_overdue_upcoming_and_fine():
+    overdue = analyse(
+        [detector(last_smoke_test_timestamp="2025-11-29T14:06:53+00:00")], NOW, settings()
+    )
+    assert overdue.messages[0]["level"] == MAINTENANCE
+    assert overdue.messages[0]["detail"] == "letzter Test 29.11.2025"
+    soon = analyse(
+        [detector(last_smoke_test_timestamp="2026-01-01T10:00:00+00:00")], NOW, settings()
+    )
+    assert soon.messages[0]["level"] == UPCOMING
+    fine = analyse(
+        [detector(last_smoke_test_timestamp="2026-06-01T13:16:14+00:00")], NOW, settings()
+    )
+    assert fine.messages == []
+
+
+def test_missing_test_entity_means_no_message():
+    assert analyse([detector()], NOW, settings()).messages == []
+
+
+def test_communication_test_is_its_own_kind():
+    result = analyse(
+        [detector(last_communication_test_timestamp="2025-06-01T00:00:00+00:00")], NOW, settings()
+    )
+    assert kinds(result) == ["comm_test"]
+
+
+def test_faults_overheating_and_dirt():
+    result = analyse(
+        [
+            detector(
+                chamber_degraded="on", co_pro_faulty="on", device_overheated="on", dirt_level="62.5"
+            )
+        ],
+        NOW,
+        settings(),
+    )
+    by_kind = {m["kind"]: m for m in result.messages}
+    assert by_kind["fault"]["level"] == WARNING
+    assert by_kind["fault"]["detail"] == "Messkammer verschlissen, Prozessor defekt"
+    assert by_kind["overheated"]["level"] == WARNING
+    assert by_kind["dirt"]["detail"] == "Verschmutzung 62,5 %"
+    assert tile(result, "rauch")["value"] == "2 Melder gestört"
+
+
+# --- home battery -----------------------------------------------------------------------------
+
+
+def test_home_battery_levels_and_tile():
+    def run(value):
+        dev = Device(
+            "hb",
+            "Akku",
+            "Keller",
+            [ent("sensor.cell", value, "alphaess", "temperature", unit="°C")],
+        )
+        return analyse([dev], NOW, settings(home_battery_entities=["sensor.cell"]))
+
+    assert run("18").messages == []
+    assert tile(run("18"), "hausakku")["value"] == "18 °C"
+    assert run("47").messages[0]["level"] == WARNING
+    assert run("56").messages[0]["level"] == ALARM
+
+
+def test_no_home_battery_no_tile():
+    assert [t["key"] for t in analyse([], NOW, settings()).categories] == [
+        "rauch",
+        "wasser",
+        "batterien",
+        "erreichbarkeit",
+    ]
+
+
+# --- batteries --------------------------------------------------------------------------------
+
+
+def test_low_battery_percent_and_flag():
+    dimmer = Device(
+        "h", "Dimmer Kinderzimmer", "Kind", [ent("sensor.h_bat", "4", "hue", "battery", unit="%")]
+    )
+    hmip = Device("t", "Thermostat", "Bad", [ent("binary_sensor.t_low", "on", "hcu", "battery")])
+    fine = Device("f", "Fenster", "Bad", [ent("sensor.f_bat", "80", "zha", "battery", unit="%")])
+    result = analyse([dimmer, hmip, fine], NOW, settings(battery_threshold=20))
+    assert sorted(m["detail"] for m in result.messages) == ["Batterie 4 %", "Batterie schwach"]
+    assert tile(result, "batterien")["value"] == "2 schwach"
+    assert tile(result, "batterien")["detail"] == "3 überwacht"
+
+
+def test_battery_exclusions():
+    phone = Device(
+        "p", "Handy", None, [ent("sensor.p_bat", "5", "mobile_app", "battery", unit="%")]
+    )
+    excluded = Device(
+        "x", "Fernbedienung", None, [ent("sensor.x_bat", "5", "zha", "battery", unit="%")]
+    )
+    volts = Device("v", "Sensor", None, [ent("sensor.v_bat", "2.9", "zha", "battery", unit="V")])
+    result = analyse(
+        [phone, excluded, volts],
+        NOW,
+        settings(battery_excluded_platforms={"mobile_app"}, excluded_devices={"x"}),
+    )
+    assert result.messages == []
+    assert tile(result, "batterien")["detail"] == "0 überwacht"
+
+
+# --- reachability -----------------------------------------------------------------------------
+
+
+def test_offline_by_connectivity_sensor_after_the_delay():
+    def cam(changed):
+        return Device(
+            "c",
+            "Kamera Hof",
+            "Aussen",
+            [
+                ent("camera.hof", "idle", "arlo"),
+                ent("binary_sensor.hof_conn", "off", "arlo", "connectivity", changed=changed),
+            ],
+        )
+
+    late = analyse([cam(NOW - timedelta(minutes=20))], NOW, settings(offline_minutes=15))
+    assert kinds(late) == ["offline"]
+    assert late.messages[0]["detail"] == "Kamera nicht erreichbar · Aussen"
+    early = analyse([cam(NOW - timedelta(minutes=5))], NOW, settings(offline_minutes=15))
+    assert early.messages == []
+    assert tile(early, "erreichbarkeit")["value"] == "alle online"
+
+
+def test_offline_when_all_entities_unavailable_only_for_monitored_integrations():
+    def thermo(platform):
+        return Device(
+            "z",
+            "Thermometer",
+            "Keller",
+            [
+                ent("sensor.z_t", "unavailable", platform, "temperature"),
+                ent("sensor.z_b", "unavailable", platform, "battery", unit="%"),
+            ],
+        )
+
+    assert kinds(analyse([thermo("zha")], NOW, settings(monitored_platforms={"zha"}))) == [
+        "offline"
+    ]
+    tv = analyse([thermo("androidtv")], NOW, settings(monitored_platforms={"zha"}))
+    assert tv.messages == []
+    assert tile(tv, "erreichbarkeit")["detail"] == "0 Geräte"
+
+
+def test_detectors_are_always_monitored():
+    dev = detector(smoke="unavailable")
+    dev.entities.append(ent("binary_sensor.d1_conn", "off", dc="connectivity", tk="unreach"))
+    result = analyse([dev], NOW, settings())
+    assert kinds(result) == ["offline"]
+    assert result.messages[0]["detail"] == "Melder nicht erreichbar · Küche"
+
+
+def test_partly_available_device_is_online():
+    dev = Device(
+        "z",
+        "Thermometer",
+        "Keller",
+        [
+            ent("sensor.z_t", "21", "zha", "temperature"),
+            ent("sensor.z_b", "unavailable", "zha", "battery", unit="%"),
+        ],
+    )
+    assert analyse([dev], NOW, settings(monitored_platforms={"zha"})).messages == []
+
+
+# --- order and counts -------------------------------------------------------------------------
+
+
+def test_messages_sorted_by_level_and_counted():
+    devices = [
+        detector("a", "Flur", smoke="on", last_smoke_test_timestamp="unknown"),
+        Device("h", "Dimmer", "Kind", [ent("sensor.h_bat", "4", "hue", "battery", unit="%")]),
+        detector("b", "Keller", operation_days="3500"),
+    ]
+    result = analyse(devices, NOW, settings())
+    assert [m["level"] for m in result.messages] == [ALARM, WARNING, MAINTENANCE, UPCOMING]
+    assert result.counts == {"alarm": 1, "warnung": 1, "wartung": 1, "demnaechst": 1}
