@@ -16,7 +16,16 @@
           "excluded_devices": "Exclude devices",
           "home_battery_entities": "Home battery temperature sensors",
           "home_battery_warning": "Home battery warning from",
-          "home_battery_alarm": "Home battery alarm from"
+          "home_battery_alarm": "Home battery alarm from",
+          "rise_kelvin": "Temperature rise from",
+          "rise_minutes": "within",
+          "rise_min_temp": "Count a rise only from",
+          "heat_warning": "Too hot from",
+          "fire_temp": "Fire suspected from",
+          "frost_heated": "Frost warning, heated rooms below",
+          "frost_unheated": "Frost warning, unheated rooms below",
+          "outdoor_areas": "Outdoor areas",
+          "hot_areas": "Rooms that get hot in summer"
         },
         "data_description": {
           "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
@@ -27,7 +36,13 @@
           "monitored_platforms": "Devices of these integrations are reported when unreachable. Detectors, cameras, sirens and alarm panels are always checked.",
           "battery_excluded_platforms": "For example phones and the charge of a home battery.",
           "excluded_devices": "Not reported for batteries or reachability.",
-          "home_battery_entities": "For example the highest cell temperature."
+          "home_battery_entities": "For example the highest cell temperature.",
+          "rise_kelvin": "A rise this fast hints at a fire. In ordinary rooms the temperature rarely rises more than 1.5 K in 10 minutes.",
+          "rise_min_temp": "A rise counts only from this room temperature, so heating up in the morning is not reported.",
+          "fire_temp": "From this temperature there is always an alarm.",
+          "frost_heated": "An area with a thermostat counts as heated.",
+          "outdoor_areas": "Their temperature is not checked. The room temperature is the one chosen in the area settings of Home Assistant.",
+          "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply."
         }
       }
     },
@@ -51,7 +66,16 @@
           "excluded_devices": "Exclude devices",
           "home_battery_entities": "Home battery temperature sensors",
           "home_battery_warning": "Home battery warning from",
-          "home_battery_alarm": "Home battery alarm from"
+          "home_battery_alarm": "Home battery alarm from",
+          "rise_kelvin": "Temperature rise from",
+          "rise_minutes": "within",
+          "rise_min_temp": "Count a rise only from",
+          "heat_warning": "Too hot from",
+          "fire_temp": "Fire suspected from",
+          "frost_heated": "Frost warning, heated rooms below",
+          "frost_unheated": "Frost warning, unheated rooms below",
+          "outdoor_areas": "Outdoor areas",
+          "hot_areas": "Rooms that get hot in summer"
         },
         "data_description": {
           "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
@@ -62,7 +86,13 @@
           "monitored_platforms": "Devices of these integrations are reported when unreachable. Detectors, cameras, sirens and alarm panels are always checked.",
           "battery_excluded_platforms": "For example phones and the charge of a home battery.",
           "excluded_devices": "Not reported for batteries or reachability.",
-          "home_battery_entities": "For example the highest cell temperature."
+          "home_battery_entities": "For example the highest cell temperature.",
+          "rise_kelvin": "A rise this fast hints at a fire. In ordinary rooms the temperature rarely rises more than 1.5 K in 10 minutes.",
+          "rise_min_temp": "A rise counts only from this room temperature, so heating up in the morning is not reported.",
+          "fire_temp": "From this temperature there is always an alarm.",
+          "frost_heated": "An area with a thermostat counts as heated.",
+          "outdoor_areas": "Their temperature is not checked. The room temperature is the one chosen in the area settings of Home Assistant.",
+          "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply."
         }
       }
     },
@@ -92,6 +122,15 @@
       },
       "wasser": {
         "name": "Water",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "temperatur": {
+        "name": "Temperature",
         "state": {
           "ok": "OK",
           "info": "Notice",

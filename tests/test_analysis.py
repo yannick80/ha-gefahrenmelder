@@ -314,3 +314,95 @@ def test_messages_sorted_by_level_and_counted():
     result = analyse(devices, NOW, settings())
     assert [m["level"] for m in result.messages] == [ALARM, WARNING, MAINTENANCE, UPCOMING]
     assert result.counts == {"alarm": 1, "warnung": 1, "wartung": 1, "demnaechst": 1}
+
+
+# --- room temperatures ------------------------------------------------------------------------
+
+from custom_components.gefahrenmelder.analysis import Room  # noqa: E402
+
+
+def room(name="Küche", value="21", heated=True, outdoor=False, hot=False, changed=HOUR_AGO):
+    sensor = ent(f"sensor.{name.lower()}_t", value, dc="temperature", unit="°C", changed=changed)
+    return Room(name, sensor, heated, outdoor, hot)
+
+
+def rising(entity_id, *points):
+    """History: (minutes ago, value)."""
+    return {entity_id: [(NOW - timedelta(minutes=m), v) for m, v in points]}
+
+
+def test_normal_room_is_quiet_and_counted():
+    result = analyse([], NOW, settings(), [room(), room("Bad", "23")])
+    assert [m for m in result.messages] == []
+    assert tile(result, "temperatur")["value"] == "normal"
+    assert tile(result, "temperatur")["detail"] == "2 Räume überwacht"
+    assert "sensor.küche_t" in result.trigger_entities
+
+
+def test_fast_rise_above_the_floor_is_a_warning():
+    history = rising("sensor.küche_t", (8, 26.0), (4, 28.5), (0, 30.0))
+    result = analyse([], NOW, settings(), [room(value="30")], history)
+    (message,) = result.messages
+    assert (message["kind"], message["level"]) == ("temp_rise", WARNING)
+    assert message["detail"] == "+4 K in 8 min · 30 °C"
+    assert tile(result, "temperatur")["value"] == "Küche"
+
+
+def test_rise_below_the_floor_or_too_slow_is_ignored():
+    cold = rising("sensor.küche_t", (8, 18.0), (0, 22.0))  # morning heating
+    assert analyse([], NOW, settings(), [room(value="22")], cold).messages == []
+    slow = rising("sensor.küche_t", (25, 26.0), (0, 30.0))  # outside the 10-minute window
+    assert analyse([], NOW, settings(), [room(value="30")], slow).messages == []
+
+
+def test_rise_with_smoke_in_the_same_room_is_a_fire_alarm():
+    history = rising("sensor.küche_t", (6, 25.0), (0, 31.0))
+    result = analyse(
+        [detector(area="Küche", smoke="on")], NOW, settings(), [room(value="31")], history
+    )
+    assert {(m["kind"], m["level"]) for m in result.messages} == {("smoke", ALARM), ("fire", ALARM)}
+
+
+def test_rise_with_an_overheated_detector_is_a_fire_alarm():
+    history = rising("sensor.küche_t", (6, 25.0), (0, 31.0))
+    result = analyse(
+        [detector(area="Küche", device_overheated="on")],
+        NOW,
+        settings(),
+        [room(value="31")],
+        history,
+    )
+    assert ("fire", ALARM) in {(m["kind"], m["level"]) for m in result.messages}
+
+
+def test_fire_temperature_is_always_an_alarm():
+    result = analyse([], NOW, settings(), [room("Dachboden", "52", hot=True)])
+    (message,) = result.messages
+    assert (message["kind"], message["level"]) == ("fire", ALARM)
+    assert result.status == ALARM
+
+
+def test_too_hot_except_in_hot_rooms():
+    assert kinds(analyse([], NOW, settings(), [room(value="36")])) == ["heat"]
+    assert analyse([], NOW, settings(), [room("Dachboden", "38", hot=True)]).messages == []
+
+
+def test_frost_depends_on_heating():
+    assert kinds(analyse([], NOW, settings(), [room("Flur", "9.5")])) == ["frost"]
+    assert analyse([], NOW, settings(), [room("Garage", "4.7", heated=False)]).messages == []
+    result = analyse([], NOW, settings(), [room("Garage", "2", heated=False)])
+    assert result.messages[0]["detail"] == "2 °C · unter 3 °C"
+
+
+def test_outdoor_and_unavailable_rooms_are_skipped():
+    rooms = [room("Terrasse", "-5", outdoor=True), room("Bad", "unavailable")]
+    history = rising("sensor.terrasse_t", (5, 10.0), (0, 30.0))
+    result = analyse([], NOW, settings(), rooms, history)
+    assert result.messages == []
+    assert [t["key"] for t in result.categories] == [
+        "rauch",
+        "wasser",
+        "batterien",
+        "erreichbarkeit",
+    ]
+    assert "sensor.terrasse_t" not in result.trigger_entities

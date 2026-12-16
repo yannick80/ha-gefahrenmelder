@@ -6,8 +6,10 @@
 custom_components/gefahrenmelder/
   __init__.py      setup, serves and loads the card, re-evaluates on option changes
   analysis.py      pure: rules, messages, tiles (no Home Assistant imports)
-  coordinator.py   snapshot of registries + states, runs the analysis every minute and on
-                   detector changes, events, acknowledgements, done history (Store)
+                   room temperatures come as Room objects + an in-memory history
+  coordinator.py   snapshot of registries + states, rooms from the area settings, last hour of
+                   room temperatures from state events, runs the analysis every minute and on
+                   detector/temperature changes, events, acknowledgements, done history (Store)
   config_flow.py   single entry; all settings in one form (also the options)
   entity.py        base entity on the service device "Gefahrenmelder"
   sensor.py        status (messages for the card) and one sensor per category
@@ -17,13 +19,16 @@ custom_components/gefahrenmelder/
 docs/
   preview.html     the real card with mocked ha-card/ha-icon; ?data=live reads docs/live.json
 tests/
-  test_analysis.py    rules without Home Assistant
-  test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list
+  test_analysis.py    rules without Home Assistant (detectors, batteries, reachability, temperatures)
+  test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list,
+                      room temperatures, entry migration
   card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019
 ```
 
 ## Rules
 
+- **Rooms come from the area settings** (`temperature_entity_id`); heated = the area has a climate
+  entity. Area-name patterns are only suggestions in the config flow and the 1.1 → 1.2 migration.
 - **Discovery without entity IDs:** detectors by `device_class`, detector diagnostics by
   `translation_key` (`operation_days`, `last_smoke_test_timestamp`, …). Never match entity ID
   patterns, except the home battery suggestion in the config flow.

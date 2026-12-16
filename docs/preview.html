@@ -63,6 +63,7 @@
       ], categories: [
         tile("rauch", "Rauch", "mdi:smoke-detector", "info", "12 Melder ok", "Tausch ab 01/2028"),
         tile("wasser", "Wasser", "mdi:water", "ok", "3 Melder ok", "keine Meldung"),
+        tile("temperatur", "Temperatur", "mdi:thermometer", "ok", "normal", "14 Räume überwacht"),
         tile("hausakku", "Hausakku", "mdi:home-battery", "ok", "18 °C", "Temperatur 16–18 °C"),
         tile("batterien", "Batterien", "mdi:battery-heart-variant", "warnung", "1 schwach", "64 überwacht"),
         tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "warnung", "1 offline", "Keller"),
@@ -70,10 +71,12 @@
     { theme: "dark", width: "section", caption: "Rauch in der Küche · Abschnittsbreite",
       state: { messages: [
         m("alarm", "smoke", "rauch", "Rauch: Küche", "Rauchmelder Küche", { since: ago(1), area: "Küche" }),
+        m("alarm", "fire", "temperatur", "Brandverdacht: Küche", "+6,5 K in 7 min · 31,5 °C", { since: ago(1), area: "Küche" }),
         m("warnung", "overheated", "rauch", "Rauchmelder überhitzt: Küche", "Der Melder meldet zu hohe Temperatur", { since: ago(2), area: "Küche" }),
       ], categories: [
         tile("rauch", "Rauch", "mdi:smoke-detector", "alarm", "Küche", "Alarm"),
         tile("wasser", "Wasser", "mdi:water", "ok", "3 Melder ok", "keine Meldung"),
+        tile("temperatur", "Temperatur", "mdi:thermometer", "alarm", "Küche", "+6,5 K in 7 min · 31,5 °C"),
         tile("hausakku", "Hausakku", "mdi:home-battery", "ok", "19 °C", "Temperatur 17–19 °C"),
         tile("batterien", "Batterien", "mdi:battery-heart-variant", "ok", "alle ok", "64 überwacht"),
         tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "ok", "alle online", "41 Geräte"),

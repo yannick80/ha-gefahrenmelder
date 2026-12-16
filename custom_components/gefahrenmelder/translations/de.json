@@ -16,7 +16,16 @@
           "excluded_devices": "Geräte ausnehmen",
           "home_battery_entities": "Hausakku-Temperatursensoren",
           "home_battery_warning": "Hausakku Warnung ab",
-          "home_battery_alarm": "Hausakku Alarm ab"
+          "home_battery_alarm": "Hausakku Alarm ab",
+          "rise_kelvin": "Temperaturanstieg ab",
+          "rise_minutes": "innerhalb von",
+          "rise_min_temp": "Anstieg nur werten ab",
+          "heat_warning": "Übertemperatur ab",
+          "fire_temp": "Brandverdacht ab",
+          "frost_heated": "Frostwarnung beheizte Räume unter",
+          "frost_unheated": "Frostwarnung unbeheizte Räume unter",
+          "outdoor_areas": "Außenbereiche",
+          "hot_areas": "Räume, die im Sommer heiß werden"
         },
         "data_description": {
           "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
@@ -27,7 +36,13 @@
           "monitored_platforms": "Geräte dieser Integrationen werden gemeldet, wenn sie nicht erreichbar sind. Melder, Kameras, Sirenen und Alarmzentralen werden immer überwacht.",
           "battery_excluded_platforms": "Zum Beispiel Handys und der Ladestand des Hausakkus.",
           "excluded_devices": "Werden weder bei Batterien noch bei der Erreichbarkeit gemeldet.",
-          "home_battery_entities": "Zum Beispiel die höchste Zelltemperatur."
+          "home_battery_entities": "Zum Beispiel die höchste Zelltemperatur.",
+          "rise_kelvin": "Ein so schneller Anstieg ist ein Brandhinweis. In normalen Räumen steigt die Temperatur kaum mehr als 1,5 K in 10 Minuten.",
+          "rise_min_temp": "Ein Anstieg zählt erst ab dieser Raumtemperatur, damit Aufheizen am Morgen nicht meldet.",
+          "fire_temp": "Ab dieser Temperatur gibt es immer Alarm.",
+          "frost_heated": "Beheizt ist ein Bereich mit Thermostat.",
+          "outdoor_areas": "Ihre Temperatur wird nicht geprüft. Die Raumtemperatur kommt aus den Bereichseinstellungen von Home Assistant.",
+          "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter."
         }
       }
     },
@@ -51,7 +66,16 @@
           "excluded_devices": "Geräte ausnehmen",
           "home_battery_entities": "Hausakku-Temperatursensoren",
           "home_battery_warning": "Hausakku Warnung ab",
-          "home_battery_alarm": "Hausakku Alarm ab"
+          "home_battery_alarm": "Hausakku Alarm ab",
+          "rise_kelvin": "Temperaturanstieg ab",
+          "rise_minutes": "innerhalb von",
+          "rise_min_temp": "Anstieg nur werten ab",
+          "heat_warning": "Übertemperatur ab",
+          "fire_temp": "Brandverdacht ab",
+          "frost_heated": "Frostwarnung beheizte Räume unter",
+          "frost_unheated": "Frostwarnung unbeheizte Räume unter",
+          "outdoor_areas": "Außenbereiche",
+          "hot_areas": "Räume, die im Sommer heiß werden"
         },
         "data_description": {
           "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
@@ -62,7 +86,13 @@
           "monitored_platforms": "Geräte dieser Integrationen werden gemeldet, wenn sie nicht erreichbar sind. Melder, Kameras, Sirenen und Alarmzentralen werden immer überwacht.",
           "battery_excluded_platforms": "Zum Beispiel Handys und der Ladestand des Hausakkus.",
           "excluded_devices": "Werden weder bei Batterien noch bei der Erreichbarkeit gemeldet.",
-          "home_battery_entities": "Zum Beispiel die höchste Zelltemperatur."
+          "home_battery_entities": "Zum Beispiel die höchste Zelltemperatur.",
+          "rise_kelvin": "Ein so schneller Anstieg ist ein Brandhinweis. In normalen Räumen steigt die Temperatur kaum mehr als 1,5 K in 10 Minuten.",
+          "rise_min_temp": "Ein Anstieg zählt erst ab dieser Raumtemperatur, damit Aufheizen am Morgen nicht meldet.",
+          "fire_temp": "Ab dieser Temperatur gibt es immer Alarm.",
+          "frost_heated": "Beheizt ist ein Bereich mit Thermostat.",
+          "outdoor_areas": "Ihre Temperatur wird nicht geprüft. Die Raumtemperatur kommt aus den Bereichseinstellungen von Home Assistant.",
+          "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter."
         }
       }
     },
@@ -92,6 +122,15 @@
       },
       "wasser": {
         "name": "Wasser",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "temperatur": {
+        "name": "Temperatur",
         "state": {
           "ok": "OK",
           "info": "Hinweis",
