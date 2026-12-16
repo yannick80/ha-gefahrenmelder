@@ -126,7 +126,7 @@ class Settings:
     rise_kelvin: float = 3.0
     rise_minutes: int = 10
     rise_min_temp: float = 28.0
-    heat_warning: float = 35.0
+    heat_warning: float = 40.0
     fire_temp: float = 50.0
     frost_heated: float = 10.0
     frost_unheated: float = 3.0

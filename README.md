@@ -16,7 +16,7 @@ A Home Assistant integration that puts **everything that protects your home on o
   - **Faults** (worn chamber, processor), **overheating** and **dirt**.
 - **Room temperatures** from the sensor chosen in each area's settings in Home Assistant (no list to maintain):
   - **Fast rise** (default 3 K in 10 minutes, from 28 °C) is a warning; together with smoke or an overheated detector in the same room it is a **fire alarm**. In a real house, indoor rooms rose at most 1.5 K in 10 minutes over 10 days.
-  - **Fire suspected** from 50 °C, always an alarm. **Too hot** from 35 °C, except in rooms that get hot in summer (attic).
+  - **Fire suspected** from 50 °C, always an alarm. **Too hot** from 40 °C (rooms can reach 38 °C on summer days), except in rooms that get hot in summer (attic).
   - **Frost**: below 10 °C in heated rooms (an area with a thermostat), below 3 °C in unheated ones.
   - Outdoor areas are skipped.
 - **Home battery temperature** with warning and alarm thresholds.
@@ -50,7 +50,7 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Home battery temperature sensors | suggested | |
 | Home battery warning / alarm from | 45 °C / 55 °C | |
 | Temperature rise from / within / counted from | 3 K / 10 min / 28 °C | |
-| Too hot from | 35 °C | |
+| Too hot from | 40 °C | |
 | Fire suspected from | 50 °C | |
 | Frost warning heated / unheated rooms below | 10 °C / 3 °C | |
 | Outdoor areas | suggested by name | Not checked for temperature. |

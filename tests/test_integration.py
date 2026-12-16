@@ -21,6 +21,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.gefahrenmelder.const import (
+    CONF_HEAT_WARNING,
     CONF_HOME_BATTERY_ALARM,
     CONF_HOME_BATTERY_ENTITIES,
     CONF_HOME_BATTERY_WARNING,
@@ -273,6 +274,21 @@ async def test_migration_suggests_outdoor_and_hot_areas(hass: HomeAssistant) -> 
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 2
+    assert entry.minor_version == 3
     assert entry.options[CONF_OUTDOOR_AREAS] == ["terrasse"]
     assert entry.options[CONF_HOT_AREAS] == ["dachboden"]
+
+
+@pytest.mark.parametrize(("stored", "expected"), [(35, 40), (33, 33), (None, None)])
+async def test_migration_moves_only_the_old_heat_default(
+    hass: HomeAssistant, stored: int | None, expected: int | None
+) -> None:
+    options = {k: v for k, v in DEFAULTS.items() if k != CONF_HEAT_WARNING}
+    if stored is not None:
+        options[CONF_HEAT_WARNING] = stored
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=2, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 3
+    assert entry.options.get(CONF_HEAT_WARNING) == expected
