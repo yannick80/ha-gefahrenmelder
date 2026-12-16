@@ -26,7 +26,14 @@ TEMPERATURE = "temperatur"
 HOME_BATTERY = "hausakku"
 BATTERIES = "batterien"
 CONNECTIVITY = "erreichbarkeit"
-CATEGORIES = [SMOKE, WATER, TEMPERATURE, HOME_BATTERY, BATTERIES, CONNECTIVITY]
+DEVICES = "geraete"
+WEATHER = "wetter"
+CATEGORIES = [SMOKE, WATER, TEMPERATURE, HOME_BATTERY, BATTERIES, CONNECTIVITY, DEVICES, WEATHER]
+
+# Official warnings (NINA): the warning, its headline and severity share the unique ID prefix.
+TK_WARNING = "warning"
+WARNING_PLATFORMS = {"nina"}
+QUIET_SEVERITIES = {"minor"}
 
 UNAVAILABLE = "unavailable"
 UNKNOWN = "unknown"
@@ -65,6 +72,8 @@ class Entity:
     unit: Optional[str] = None
     last_changed: Optional[datetime] = None
     area: Optional[str] = None
+    name: Optional[str] = None
+    unique_id: Optional[str] = None
 
     @property
     def domain(self) -> str:
@@ -130,6 +139,8 @@ class Settings:
     fire_temp: float = 50.0
     frost_heated: float = 10.0
     frost_unheated: float = 3.0
+    humidity_threshold: float = 70.0
+    humidity_hours: int = 12
 
 
 @dataclass
@@ -141,6 +152,8 @@ class Room:
     heated: bool = True
     outdoor: bool = False
     hot: bool = False  # gets hot in summer (attic): no heat warning
+    humidity: Optional[Entity] = None
+    humid_hours: float = 0.0  # full hours in a row with a mean at or above the threshold
 
 
 @dataclass
@@ -522,6 +535,147 @@ def _temperatures(
     return checked
 
 
+def _humidity(rooms: List[Room], settings: Settings, out: List[Dict[str, Any]]) -> None:
+    """R9: a heated room that stays damp for hours hints at a leak or mould."""
+    for room in rooms:
+        sensor = room.humidity
+        value = sensor.number() if sensor else None
+        if room.outdoor or not room.heated or sensor is None or value is None:
+            continue
+        if value < settings.humidity_threshold or room.humid_hours < settings.humidity_hours:
+            continue
+        out.append(
+            _message(
+                f"humid:{room.name}",
+                WATER,
+                WARNING,
+                "humid",
+                f"Feuchtigkeit hoch: {room.name}",
+                f"{_fmt_number(value)} % · seit {int(room.humid_hours)} h über "
+                f"{_fmt_number(settings.humidity_threshold)} %",
+                group="Feuchtigkeit hoch",
+                unit="Räume",
+                entity=sensor,
+                area=room.name,
+            )
+        )
+
+
+# --- device faults --------------------------------------------------------------------------
+
+
+def _short(entity: Entity, device: Device) -> str:
+    """The problem's own name: "Wärmepumpe Störung" on device "Wärmepumpe" → "Störung"."""
+    name = entity.name or entity.entity_id
+    if name.startswith(device.name + " "):
+        return name[len(device.name) + 1 :]
+    return name
+
+
+def _device_faults(
+    devices: List[Device],
+    detectors: Dict[str, Set[str]],
+    settings: Settings,
+    out: List[Dict[str, Any]],
+) -> int:
+    """R8: problem sensors that are on. Detectors report into their own category.
+
+    Returns the number of (non-detector) devices with problem sensors.
+    """
+    checked = 0
+    for device in devices:
+        if device.id in settings.excluded_devices or device.id in detectors[SMOKE]:
+            continue  # smoke detector faults come from the maintenance rules
+        problems = device.with_class("binary_sensor", "problem")
+        if not problems:
+            continue
+        is_water = device.id in detectors[WATER]
+        if not is_water:
+            checked += 1
+        on = [p for p in problems if p.state == "on"]
+        if not on:
+            continue
+        category = WATER if is_water else DEVICES
+        out.append(
+            _message(
+                f"device_fault:{device.id}",
+                category,
+                WARNING,
+                "water_fault" if is_water else "device_fault",
+                f"Wassermelder gestört: {device.place()}" if is_water else device.name,
+                ", ".join(_short(p, device) for p in on),
+                group="Wassermelder gestört" if is_water else "Gerätestörung",
+                unit="Geräte",
+                device=device,
+                entity=on[0],
+                since=max((p.last_changed for p in on if p.last_changed), default=None),
+            )
+        )
+    return checked
+
+
+# --- official warnings and open windows ----------------------------------------------------
+
+
+def _weather(
+    devices: List[Device], rooms: List[Room], out: List[Dict[str, Any]]
+) -> Optional[Tuple[List[str], List[Entity]]]:
+    """R10: an official warning while windows are open. None when no warning service exists."""
+    entities = [e for d in devices for e in d.entities]
+    by_uid = {e.unique_id: e for e in entities if e.unique_id}
+    slots = [
+        e
+        for e in entities
+        if e.platform in WARNING_PLATFORMS
+        and e.domain == "binary_sensor"
+        and e.translation_key == TK_WARNING
+    ]
+    if not slots:
+        return None
+    headlines: List[str] = []
+    for slot in slots:
+        if slot.state != "on":
+            continue
+        severity = by_uid.get(f"{slot.unique_id}-severity")
+        if severity is not None and severity.state in QUIET_SEVERITIES:
+            continue
+        headline = by_uid.get(f"{slot.unique_id}-headline")
+        text = headline.state if headline is not None and headline.available else "Amtliche Warnung"
+        if text not in headlines:
+            headlines.append(text)
+    outdoor = {r.name for r in rooms if r.outdoor}
+    windows: List[Entity] = []
+    places: List[str] = []
+    for device in devices:
+        for e in device.entities:
+            if e.domain != "binary_sensor" or e.device_class != "window" or e.state != "on":
+                continue
+            place = device.place(e)
+            if place in outdoor:
+                continue
+            windows.append(e)
+            if place not in places:
+                places.append(place)
+    if headlines and windows:
+        count = len(windows)
+        out.append(
+            _message(
+                "storm",
+                WEATHER,
+                WARNING,
+                "storm",
+                f"{headlines[0]}: {count} Fenster offen",
+                ", ".join(places),
+                group="Unwetter",
+                unit="Warnungen",
+                entity=windows[0],
+                area=None,
+                since=max((w.last_changed for w in windows if w.last_changed), default=None),
+            )
+        )
+    return headlines, windows
+
+
 # --- batteries ------------------------------------------------------------------------------
 
 
@@ -706,6 +860,9 @@ def analyse(
     detectors = _hazards(devices, messages)
     replacement = _detector_maintenance(devices, detectors[SMOKE], now, settings, messages)
     rooms_checked = _temperatures(rooms, history or {}, now, settings, messages)
+    _humidity(rooms, settings, messages)
+    fault_devices = _device_faults(devices, detectors, settings, messages)
+    weather = _weather(devices, rooms, messages)
     temps = _home_battery(entities, settings, messages)
     battery_devices = _batteries(devices, settings, messages)
     home_battery_devices = {
@@ -798,6 +955,34 @@ def analyse(
         )
     )
 
+    if fault_devices:
+        faults = [m for m in messages if m["category"] == DEVICES]
+        categories.append(
+            _tile(
+                DEVICES,
+                "Geräte",
+                "mdi:washing-machine",
+                messages,
+                _plural(len(faults), "Störung", "Störungen") if faults else "alle ok",
+                faults[0]["title"] if len(faults) == 1 else f"{fault_devices} überwacht",
+            )
+        )
+    if weather is not None:
+        headlines, windows = weather
+        open_text = _plural(len(windows), "Fenster offen", "Fenster offen")
+        categories.append(
+            _tile(
+                WEATHER,
+                "Wetter",
+                "mdi:weather-lightning-rainy",
+                messages,
+                headlines[0] if headlines else "keine Warnung",
+                (open_text if windows else "alle Fenster zu")
+                if headlines
+                else (open_text if windows else "Fenster zu"),
+            )
+        )
+
     counts = {level: sum(1 for m in messages if m["level"] == level) for level in LEVELS}
     status = _worst(m for m in messages if m["level"] != UPCOMING)
     triggers = (
@@ -809,5 +994,15 @@ def analyse(
         )
         + list(settings.home_battery_entities)
         + sorted(r.sensor.entity_id for r in rooms if r.sensor is not None and not r.outdoor)
+        + sorted(
+            e.entity_id
+            for d in devices
+            for e in d.entities
+            if e.domain == "binary_sensor"
+            and (
+                e.device_class in ("window", "problem")
+                or (e.platform in WARNING_PLATFORMS and e.translation_key == TK_WARNING)
+            )
+        )
     )
     return Result(status, messages, categories, counts, triggers)

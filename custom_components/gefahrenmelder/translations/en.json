@@ -25,7 +25,9 @@
           "frost_heated": "Frost warning, heated rooms below",
           "frost_unheated": "Frost warning, unheated rooms below",
           "outdoor_areas": "Outdoor areas",
-          "hot_areas": "Rooms that get hot in summer"
+          "hot_areas": "Rooms that get hot in summer",
+          "humidity_threshold": "Humidity high from",
+          "humidity_hours": "Humidity high for at least"
         },
         "data_description": {
           "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
@@ -42,7 +44,9 @@
           "fire_temp": "From this temperature there is always an alarm.",
           "frost_heated": "An area with a thermostat counts as heated.",
           "outdoor_areas": "Their temperature is not checked. The room temperature is the one chosen in the area settings of Home Assistant.",
-          "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply."
+          "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply.",
+          "humidity_threshold": "In heated rooms; air that stays damp hints at a leak or mould.",
+          "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only."
         }
       }
     },
@@ -75,7 +79,9 @@
           "frost_heated": "Frost warning, heated rooms below",
           "frost_unheated": "Frost warning, unheated rooms below",
           "outdoor_areas": "Outdoor areas",
-          "hot_areas": "Rooms that get hot in summer"
+          "hot_areas": "Rooms that get hot in summer",
+          "humidity_threshold": "Humidity high from",
+          "humidity_hours": "Humidity high for at least"
         },
         "data_description": {
           "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
@@ -92,7 +98,9 @@
           "fire_temp": "From this temperature there is always an alarm.",
           "frost_heated": "An area with a thermostat counts as heated.",
           "outdoor_areas": "Their temperature is not checked. The room temperature is the one chosen in the area settings of Home Assistant.",
-          "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply."
+          "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply.",
+          "humidity_threshold": "In heated rooms; air that stays damp hints at a leak or mould.",
+          "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only."
         }
       }
     },
@@ -158,6 +166,24 @@
       },
       "erreichbarkeit": {
         "name": "Reachability",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "geraete": {
+        "name": "Devices",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "wetter": {
+        "name": "Weather",
         "state": {
           "ok": "OK",
           "info": "Notice",

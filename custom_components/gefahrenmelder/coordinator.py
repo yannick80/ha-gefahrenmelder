@@ -39,6 +39,8 @@ from .const import (
     CONF_FROST_UNHEATED,
     CONF_HEAT_WARNING,
     CONF_HOT_AREAS,
+    CONF_HUMIDITY_HOURS,
+    CONF_HUMIDITY_THRESHOLD,
     CONF_OUTDOOR_AREAS,
     CONF_RISE_KELVIN,
     CONF_RISE_MIN_TEMP,
@@ -59,6 +61,7 @@ from .const import (
     EVENT_MESSAGE,
     EVENT_RESOLVED,
     HISTORY_DAYS,
+    HUMIDITY_REFRESH,
     TEMP_HISTORY,
     UPDATE_INTERVAL,
 )
@@ -103,6 +106,8 @@ def settings_from(options: dict[str, Any]) -> Settings:
         fire_temp=float(opt[CONF_FIRE_TEMP]),
         frost_heated=float(opt[CONF_FROST_HEATED]),
         frost_unheated=float(opt[CONF_FROST_UNHEATED]),
+        humidity_threshold=float(opt[CONF_HUMIDITY_THRESHOLD]),
+        humidity_hours=int(opt[CONF_HUMIDITY_HOURS]),
     )
 
 
@@ -118,11 +123,12 @@ def _entity(hass: HomeAssistant, entity_id: str | None) -> Entity | None:
         device_class=state.attributes.get("device_class"),
         unit=state.attributes.get("unit_of_measurement"),
         last_changed=state.last_changed,
+        name=state.attributes.get("friendly_name"),
     )
 
 
 def build_rooms(hass: HomeAssistant, options: dict[str, Any]) -> list[Room]:
-    """Areas with the temperature sensor chosen in their settings.
+    """Areas with the temperature and humidity sensors chosen in their settings.
 
     An area counts as heated when it has a climate entity (thermostat).
     """
@@ -142,7 +148,8 @@ def build_rooms(hass: HomeAssistant, options: dict[str, Any]) -> list[Room]:
     rooms = []
     for area in ar.async_get(hass).async_list_areas():
         sensor_id = getattr(area, "temperature_entity_id", None)
-        if not sensor_id:
+        humidity_id = getattr(area, "humidity_entity_id", None)
+        if not sensor_id and not humidity_id:
             continue
         rooms.append(
             Room(
@@ -151,9 +158,29 @@ def build_rooms(hass: HomeAssistant, options: dict[str, Any]) -> list[Room]:
                 heated=area.id in heated,
                 outdoor=area.id in opt[CONF_OUTDOOR_AREAS],
                 hot=area.id in opt[CONF_HOT_AREAS],
+                humidity=_entity(hass, humidity_id),
             )
         )
     return rooms
+
+
+def humid_streak(rows: list[dict[str, Any]], threshold: float, now: datetime) -> float:
+    """Trailing run of hourly means at or above the threshold; 0 if the last hour is old."""
+    hours = 0.0
+    latest = None
+    for row in reversed(rows):
+        start = row.get("start")
+        if isinstance(start, (int, float)):
+            start = datetime.fromtimestamp(start, tz=now.tzinfo)
+        if latest is None:
+            latest = start
+            if start is None or now - start > timedelta(hours=3):
+                return 0.0
+        mean = row.get("mean")
+        if mean is None or mean < threshold:
+            break
+        hours += 1
+    return hours
 
 
 def build_devices(hass: HomeAssistant, extra_entities: list[str]) -> list[Device]:
@@ -188,6 +215,8 @@ def build_devices(hass: HomeAssistant, extra_entities: list[str]) -> list[Device
             unit=state.attributes.get("unit_of_measurement"),
             last_changed=state.last_changed,
             area=area(entry.area_id),
+            name=state.attributes.get("friendly_name"),
+            unique_id=entry.unique_id,
         )
         if entry.device_id:
             device = devices.get(entry.device_id)
@@ -232,6 +261,8 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
         self._unsub_states: CALLBACK_TYPE | None = None
         self._temp_history: dict[str, list[tuple[datetime, float]]] = {}
         self._temp_entities: set[str] = set()
+        self._humid_hours: dict[str, float] = {}
+        self._humid_fetched: datetime | None = None
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
@@ -246,6 +277,7 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
     def reset_known(self) -> None:
         """Options changed: do not report vanished messages as resolved."""
         self._known = None
+        self._humid_fetched = None
 
     @callback
     def async_shutdown_listeners(self) -> None:
@@ -297,6 +329,10 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
             # Seeds the buffer after a start; later points come from state events.
             if room.sensor and room.sensor.entity_id not in self._temp_history:
                 self._record(room.sensor.entity_id, room.sensor.state, now)
+        humid = await self._async_humid_hours(rooms, settings.humidity_threshold, now)
+        for room in rooms:
+            if room.humidity is not None:
+                room.humid_hours = humid.get(room.humidity.entity_id, 0.0)
         result = analyse(
             build_devices(self.hass, settings.home_battery_entities),
             now,
@@ -312,6 +348,48 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
             history=list(self._history),
             updated=now,
         )
+
+    async def _async_humid_hours(
+        self, rooms: list[Room], threshold: float, now: datetime
+    ) -> dict[str, float]:
+        """Hours in a row (up to now) with an hourly mean at or above the threshold.
+
+        From the recorder's long-term statistics, so it survives restarts. Every 30 minutes.
+        """
+        if self._humid_fetched is not None and now - self._humid_fetched < HUMIDITY_REFRESH:
+            return self._humid_hours
+        ids = {
+            r.humidity.entity_id
+            for r in rooms
+            if r.humidity is not None and r.heated and not r.outdoor
+        }
+        if not ids or "recorder" not in self.hass.config.components:
+            self._humid_hours = {}
+            self._humid_fetched = now
+            return self._humid_hours
+        # Imported here: the recorder is only an after-dependency.
+        from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+        from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+            statistics_during_period,
+        )
+
+        try:
+            stats = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period,
+                self.hass,
+                now - timedelta(hours=48),
+                None,
+                ids,
+                "hour",
+                None,
+                {"mean"},
+            )
+        except Exception:  # noqa: BLE001 – a missing statistic must not stop the rest
+            _LOGGER.debug("Humidity statistics not available", exc_info=True)
+            stats = {}
+        self._humid_hours = {eid: humid_streak(rows, threshold, now) for eid, rows in stats.items()}
+        self._humid_fetched = now
+        return self._humid_hours
 
     def _update_known(self, result: Result, now: datetime) -> None:
         current = {m["key"]: m for m in result.messages}

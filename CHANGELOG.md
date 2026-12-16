@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Added
+
+- Device faults: every `problem` sensor that is on, on a new tile and sensor "Geräte". Faults of a
+  water detector (e.g. cable unplugged) count for water; smoke detectors keep their own rules.
+  Excluded devices are skipped (e.g. a coffee machine's refill prompts).
+- Damp rooms: a heated room at or above 70 % humidity for 12 hours in a row (hourly means from the
+  recorder) is a water warning. Options for the threshold and the hours.
+- Official warnings (NINA, moderate or worse) while windows are open: a warning on a new tile and
+  sensor "Wetter" with the rooms; the tile also shows the current warning and open windows.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed

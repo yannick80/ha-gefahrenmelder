@@ -407,3 +407,147 @@ def test_outdoor_and_unavailable_rooms_are_skipped():
         "erreichbarkeit",
     ]
     assert "sensor.terrasse_t" not in result.trigger_entities
+
+
+# --- device faults (R8) -----------------------------------------------------------------------
+
+
+def faulty(dev_id, name, area, *problems, platform="x"):
+    entities = [
+        Entity(
+            f"binary_sensor.{dev_id}_{i}",
+            platform,
+            state,
+            "problem",
+            None,
+            None,
+            HOUR_AGO,
+            None,
+            f"{name} {label}",
+        )
+        for i, (label, state) in enumerate(problems)
+    ]
+    return Device(dev_id, name, area, entities)
+
+
+def test_device_faults_get_their_own_tile():
+    pump = faulty("hp", "Wärmepumpe", "Keller", ("Störung", "on"), ("Auffälliges Takten", "off"))
+    oven = faulty("ov", "Backofen", "Küche", ("Fehler", "off"))
+    result = analyse([pump, oven], NOW, settings())
+    (message,) = result.messages
+    assert (message["kind"], message["category"], message["level"]) == (
+        "device_fault",
+        "geraete",
+        WARNING,
+    )
+    assert (message["title"], message["detail"]) == ("Wärmepumpe", "Störung")
+    assert tile(result, "geraete")["value"] == "1 Störung"
+    quiet = analyse([oven], NOW, settings())
+    assert tile(quiet, "geraete")["value"] == "alle ok"
+    assert tile(quiet, "geraete")["detail"] == "1 überwacht"
+
+
+def test_excluded_devices_and_smoke_detectors_are_not_device_faults():
+    jura = faulty("j", "Kaffeemaschine", "Küche", ("Kaffeesatz leeren", "on"))
+    smoke = detector(chamber_degraded="on")
+    smoke.entities.append(
+        Entity("binary_sensor.d1_range", "hcu", "on", "problem", None, None, HOUR_AGO)
+    )
+    result = analyse([jura, smoke], NOW, settings(excluded_devices={"j"}))
+    assert kinds(result) == ["fault"]  # only the smoke detector's own fault rule
+
+
+def test_a_water_detector_fault_counts_for_water():
+    flood = faulty("f", "Shelly Flood", "Bad", ("Kabel ausgesteckt", "on"), platform="shelly")
+    flood.entities.append(Entity("binary_sensor.f_leak", "shelly", "off", "moisture"))
+    result = analyse([flood], NOW, settings())
+    (message,) = result.messages
+    assert (message["kind"], message["category"]) == ("water_fault", "wasser")
+    assert message["title"] == "Wassermelder gestört: Bad"
+    assert "geraete" not in [t["key"] for t in result.categories]
+
+
+# --- humidity (R9) ----------------------------------------------------------------------------
+
+
+def damp(name="Keller", value="74", hours=13.0, heated=True, outdoor=False):
+    humidity = Entity(f"sensor.{name.lower()}_h", "zha", value, "humidity", None, "%", HOUR_AGO)
+    return Room(name, None, heated, outdoor, False, humidity, hours)
+
+
+def test_heated_room_damp_for_hours_is_a_water_warning():
+    result = analyse([], NOW, settings(), [damp()])
+    (message,) = result.messages
+    assert (message["kind"], message["category"]) == ("humid", "wasser")
+    assert message["detail"] == "74 % · seit 13 h über 70 %"
+
+
+def test_humidity_needs_heat_duration_and_current_value():
+    assert analyse([], NOW, settings(), [damp(heated=False)]).messages == []
+    assert analyse([], NOW, settings(), [damp(outdoor=True)]).messages == []
+    assert analyse([], NOW, settings(), [damp(hours=5)]).messages == []  # a shower
+    assert analyse([], NOW, settings(), [damp(value="62")]).messages == []  # already drying
+
+
+# --- official warnings and windows (R10) ------------------------------------------------------
+
+
+def nina(on=True, severity="severe", headline="Sturmböen"):
+    slot = Entity(
+        "binary_sensor.nina_1",
+        "nina",
+        "on" if on else "off",
+        "safety",
+        "warning",
+        unique_id="0644-1",
+    )
+    sev = Entity(
+        "sensor.nina_sev_1", "nina", severity, "enum", "severity", unique_id="0644-1-severity"
+    )
+    head = Entity(
+        "sensor.nina_head_1", "nina", headline, None, "headline", unique_id="0644-1-headline"
+    )
+    return Device("nina", "Butzbach", None, [slot, sev, head])
+
+
+def window(dev_id, area, state="on"):
+    return Device(
+        dev_id,
+        f"Fenster {area}",
+        area,
+        [Entity(f"binary_sensor.{dev_id}", "hcu", state, "window", None, None, HOUR_AGO)],
+    )
+
+
+def test_storm_warning_with_open_windows():
+    devices = [nina(), window("w1", "Bad"), window("w2", "Küche"), window("w3", "Flur", "off")]
+    result = analyse(devices, NOW, settings())
+    (message,) = result.messages
+    assert (message["kind"], message["category"], message["level"]) == ("storm", "wetter", WARNING)
+    assert message["title"] == "Sturmböen: 2 Fenster offen"
+    assert message["detail"] == "Bad, Küche"
+    assert tile(result, "wetter")["value"] == "Sturmböen"
+    assert tile(result, "wetter")["detail"] == "2 Fenster offen"
+    assert "binary_sensor.nina_1" in result.trigger_entities
+    assert "binary_sensor.w1" in result.trigger_entities
+
+
+def test_no_message_without_open_windows_minor_warnings_or_outdoor_windows():
+    closed = analyse([nina(), window("w1", "Bad", "off")], NOW, settings())
+    assert closed.messages == []
+    assert tile(closed, "wetter")["detail"] == "alle Fenster zu"
+    minor = analyse([nina(severity="minor"), window("w1", "Bad")], NOW, settings())
+    assert minor.messages == []
+    assert tile(minor, "wetter")["value"] == "keine Warnung"
+    garden = analyse(
+        [nina(), window("w1", "Gartenhaus")],
+        NOW,
+        settings(),
+        [Room("Gartenhaus", None, False, True)],
+    )
+    assert garden.messages == []
+
+
+def test_no_warning_service_no_weather_tile():
+    result = analyse([window("w1", "Bad")], NOW, settings())
+    assert "wetter" not in [t["key"] for t in result.categories]

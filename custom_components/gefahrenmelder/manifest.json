@@ -1,7 +1,7 @@
 {
   "domain": "gefahrenmelder",
   "name": "Gefahrenmelder",
-  "after_dependencies": ["frontend", "http"],
+  "after_dependencies": ["frontend", "http", "recorder"],
   "codeowners": ["@yannick80"],
   "config_flow": true,
   "documentation": "https://github.com/yannick80/ha-gefahrenmelder",
@@ -11,5 +11,5 @@
   "loggers": ["custom_components.gefahrenmelder"],
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.2.1"
+  "version": "0.3.0"
 }

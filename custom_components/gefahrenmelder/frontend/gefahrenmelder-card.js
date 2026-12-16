@@ -4,7 +4,7 @@
 // Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
 // Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
 
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const DOMAIN = "gefahrenmelder";
 
 const SECTIONS = [
@@ -33,6 +33,10 @@ const KIND_ICONS = {
   temp_rise: "mdi:thermometer-chevron-up",
   heat: "mdi:thermometer-high",
   frost: "mdi:snowflake-thermometer",
+  humid: "mdi:water-percent-alert",
+  water_fault: "mdi:water-off",
+  device_fault: "mdi:alert-decagram-outline",
+  storm: "mdi:weather-lightning-rainy",
 };
 
 // ------------------------------------------------------------ helpers (DOM-free)
