@@ -180,7 +180,8 @@ test("renders tiles, sections in level order and a group summary", () => {
     msg("replace", "demnaechst", "Keller", { due: "2027-05-18", due_format: "month" }),
   ];
   const { root } = render(messages);
-  assert.deepEqual(texts(root, ".val"), ["15 Melder ok", "1 schwach"]);
+  assert.deepEqual(texts(root, ".val"), ["1 schwach"]);
+  assert.deepEqual(texts(root, ".chip"), ["Rauch"]);
   assert.deepEqual(texts(root, ".sec"), ["Jetzt", "Wartung", "Demnächst"]);
   assert.deepEqual(texts(root, ".badge"), ["2 Hinweise"]);
   const t2 = texts(root, ".t2");
@@ -192,9 +193,9 @@ test("renders tiles, sections in level order and a group summary", () => {
 test("a tile filters the list and a second tap clears the filter", () => {
   const messages = [msg("smoke_test", "wartung", "Flur"), msg("battery", "warnung", "Dimmer", { category: "batterien" })];
   const { root, card } = render(messages);
-  root.querySelectorAll(".tile")[1].click();
+  root.querySelectorAll(".tile")[0].click();
   assert.deepEqual(texts(card.shadowRoot, ".sec"), ["Jetzt"]);
-  card.shadowRoot.querySelectorAll(".tile")[1].click();
+  card.shadowRoot.querySelectorAll(".tile")[0].click();
   assert.deepEqual(texts(card.shadowRoot, ".sec"), ["Jetzt", "Wartung"]);
 });
 
@@ -235,4 +236,27 @@ test("syntax stays within ES2019", () => {
   for (const re of [/\?\./, /\?\?/, /\|\|=|&&=/, /\.at\(/, /replaceAll/, /replaceChildren/, /\(\?<[=!]/, /\bgap:/]) {
     assert.ok(!re.test(SOURCE), `forbidden: ${re}`);
   }
+});
+
+test("compact: calm areas become chips, troubled ones stay tiles", () => {
+  const { root } = render([msg("battery", "warnung", "Dimmer", { category: "batterien" })]);
+  assert.deepEqual(texts(root, ".lbl"), ["Batterien"]);
+  assert.deepEqual(texts(root, ".chip"), ["Rauch"]);
+  assert.equal(root.querySelector(".tiles").className, "tiles n1");
+});
+
+test("compact: a chip shows its line and filters, a second tap clears it", () => {
+  const { root, card } = render([msg("battery", "warnung", "Dimmer", { category: "batterien" })]);
+  root.querySelector(".chip").click();
+  assert.deepEqual(texts(card.shadowRoot, ".chipinfo"), ["Rauch: 15 Melder ok · Tausch ab 01/2028"]);
+  assert.deepEqual(texts(card.shadowRoot, ".sec"), []);
+  card.shadowRoot.querySelector(".chip").click();
+  assert.deepEqual(texts(card.shadowRoot, ".chipinfo"), []);
+});
+
+test("layout: tiles keeps every area as a tile", () => {
+  const { root } = render([], { layout: "tiles" });
+  assert.deepEqual(texts(root, ".lbl"), ["Rauch", "Batterien"]);
+  assert.equal(root.querySelectorAll(".chip").length, 0);
+  assert.throws(() => render([], { layout: "big" }));
 });

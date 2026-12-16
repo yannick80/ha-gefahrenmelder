@@ -85,6 +85,19 @@
         tile("batterien", "Batterien", "mdi:battery-heart-variant", "ok", "alle ok", "64 überwacht"),
         tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "ok", "alle online", "41 Geräte"),
       ] } },
+    { theme: "dark", width: "phone", caption: "Fast alles ok · Telefonbreite",
+      state: { messages: [
+        m("warnung", "battery", "batterien", "Dimmschalter Kinderzimmer", "Batterie 16 %", { area: "Kinderzimmer" }),
+      ], categories: [
+        tile("rauch", "Rauch", "mdi:smoke-detector", "ok", "15 Melder ok", "Tausch ab 01/2028"),
+        tile("wasser", "Wasser", "mdi:water", "ok", "2 Melder ok", "keine Meldung"),
+        tile("temperatur", "Temperatur", "mdi:thermometer", "ok", "normal", "20 Räume überwacht"),
+        tile("hausakku", "Hausakku", "mdi:home-battery", "ok", "22 °C", "Temperatur 19–22 °C"),
+        tile("batterien", "Batterien", "mdi:battery-heart-variant", "warnung", "1 schwach", "109 überwacht"),
+        tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "ok", "alle online", "222 Geräte"),
+        tile("geraete", "Geräte", "mdi:washing-machine", "ok", "alle ok", "9 überwacht"),
+        tile("wetter", "Wetter", "mdi:weather-lightning-rainy", "ok", "keine Warnung", "Fenster zu"),
+      ] } },
     { theme: "light", width: "phone", caption: "Nur Demnächst · Telefonbreite",
       state: { messages: [
         m("demnaechst", "replace", "rauch", "Rauchmelder tauschen: Flur", "erreicht 10 Jahre", { due: "2027-04-02", due_format: "month", area: "Flur" }),

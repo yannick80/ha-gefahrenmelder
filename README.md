@@ -4,7 +4,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.3.0, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.4.0, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
@@ -248,8 +248,9 @@ type: custom:gefahrenmelder-card
 |---|---|---|
 | `entity` | found by itself | The status sensor. |
 | `title` | `Gefahrenmelder` | |
+| `layout` | `compact` | `compact`: only areas with a warning or alarm get a big tile, the others are chips. `tiles`: a tile for every area. |
 
-Tap a tile to show only its messages. Three or more messages of the same kind (e.g. function tests) become one row; tap it to open it.
+Tap a tile or chip to show only its messages; a chip also shows its line (e.g. *Rauch: 15 Melder ok · Tausch ab 01/2028*). Three or more messages of the same kind (e.g. function tests) become one row; tap it to open it.
 
 ## Good to know
 

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Changed
+
+- The card is compact by default: only areas with a warning or alarm keep a big tile; areas that
+  are fine become small chips (blue icon when maintenance is due). Tap a chip to see its line and
+  its messages. `layout: tiles` brings back a tile for every area.
+
 ### Documentation
 
 - README: six example automations (critical push with acknowledge button, acknowledge from the
