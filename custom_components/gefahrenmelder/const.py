@@ -30,6 +30,8 @@ CONF_FROST_HEATED = "frost_heated"
 CONF_FROST_UNHEATED = "frost_unheated"
 CONF_OUTDOOR_AREAS = "outdoor_areas"
 CONF_HOT_AREAS = "hot_areas"
+CONF_HUMIDITY_THRESHOLD = "humidity_threshold"
+CONF_HUMIDITY_HOURS = "humidity_hours"
 
 DEFAULTS = {
     CONF_REPLACEMENT_LEAD_MONTHS: 6,
@@ -66,6 +68,9 @@ DEFAULTS = {
     CONF_FROST_UNHEATED: 3,
     CONF_OUTDOOR_AREAS: [],
     CONF_HOT_AREAS: [],
+    # Heated rooms of a real house stayed above 70 % for at most 5 hours (bathroom).
+    CONF_HUMIDITY_THRESHOLD: 70,
+    CONF_HUMIDITY_HOURS: 12,
 }
 
 # Area names suggested in the setup (as a suggestion only; the user confirms them).
@@ -73,6 +78,7 @@ OUTDOOR_AREA_RE = r"au(ss|ß)en|terr?asse|balkon|garten|carport|hof|einfahrt|out
 HOT_AREA_RE = r"dachboden|speicher|spitzboden|attic|loft"
 
 TEMP_HISTORY = timedelta(minutes=60)
+HUMIDITY_REFRESH = timedelta(minutes=30)
 
 UPDATE_INTERVAL = timedelta(minutes=1)
 HISTORY_DAYS = 60

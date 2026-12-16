@@ -58,6 +58,8 @@
       state: { messages: [
         m("warnung", "battery", "batterien", "Dimmschalter Kinderzimmer", "Batterie 4 % · Kinderzimmer", { area: "Kinderzimmer" }),
         m("warnung", "offline", "erreichbarkeit", "Thermometer Keller", "Gerät nicht erreichbar · Keller", { since: ago(185), area: "Keller" }),
+        m("warnung", "storm", "wetter", "Sturmböen: 2 Fenster offen", "Bad, Kinderzimmer", { since: ago(12) }),
+        m("warnung", "device_fault", "geraete", "Wärmepumpe", "Störung", { since: ago(40), area: "Keller" }),
         ...tests,
         m("demnaechst", "comm_test", "rauch", "Kommunikationstest: Keller", "letzter Test 01.01.2026", { due: "2027-01-01", area: "Keller" }),
       ], categories: [
@@ -67,6 +69,8 @@
         tile("hausakku", "Hausakku", "mdi:home-battery", "ok", "18 °C", "Temperatur 16–18 °C"),
         tile("batterien", "Batterien", "mdi:battery-heart-variant", "warnung", "1 schwach", "64 überwacht"),
         tile("erreichbarkeit", "Erreichbar", "mdi:lan-connect", "warnung", "1 offline", "Keller"),
+        tile("geraete", "Geräte", "mdi:washing-machine", "warnung", "1 Störung", "Wärmepumpe"),
+        tile("wetter", "Wetter", "mdi:weather-lightning-rainy", "warnung", "Sturmböen", "2 Fenster offen"),
       ] } },
     { theme: "dark", width: "section", caption: "Rauch in der Küche · Abschnittsbreite",
       state: { messages: [

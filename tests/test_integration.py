@@ -292,3 +292,19 @@ async def test_migration_moves_only_the_old_heat_default(
     await hass.async_block_till_done()
     assert entry.minor_version == 3
     assert entry.options.get(CONF_HEAT_WARNING) == expected
+
+
+def test_humid_streak_counts_trailing_hours() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.gefahrenmelder.coordinator import humid_streak
+
+    now = datetime(2026, 12, 16, 12, 30, tzinfo=UTC)
+    rows = [
+        {"start": (now - timedelta(hours=h)).timestamp(), "mean": m}
+        for h, m in ((5, 60), (4, 72), (3, 75), (2, 71), (1, 73))
+    ]
+    assert humid_streak(rows, 70, now) == 4
+    assert humid_streak(rows, 74, now) == 0
+    old = [{"start": now - timedelta(hours=6), "mean": 90}]
+    assert humid_streak(old, 70, now) == 0

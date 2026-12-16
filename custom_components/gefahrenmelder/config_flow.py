@@ -22,6 +22,8 @@ from .const import (
     CONF_FROST_UNHEATED,
     CONF_HEAT_WARNING,
     CONF_HOT_AREAS,
+    CONF_HUMIDITY_HOURS,
+    CONF_HUMIDITY_THRESHOLD,
     CONF_OUTDOOR_AREAS,
     CONF_RISE_KELVIN,
     CONF_RISE_MIN_TEMP,
@@ -157,6 +159,12 @@ def options_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
             vol.Required(CONF_FROST_UNHEATED, default=opt[CONF_FROST_UNHEATED]): _number(
                 -20, 15, "°C"
             ),
+            vol.Required(CONF_HUMIDITY_THRESHOLD, default=opt[CONF_HUMIDITY_THRESHOLD]): _number(
+                40, 100, "%"
+            ),
+            vol.Required(CONF_HUMIDITY_HOURS, default=opt[CONF_HUMIDITY_HOURS]): _number(
+                1, 72, "h"
+            ),
             vol.Optional(
                 CONF_OUTDOOR_AREAS, default=opt[CONF_OUTDOOR_AREAS]
             ): selector.AreaSelector(selector.AreaSelectorConfig(multiple=True)),
@@ -177,6 +185,7 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_BATTERY_THRESHOLD,
         CONF_OFFLINE_MINUTES,
         CONF_RISE_MINUTES,
+        CONF_HUMIDITY_HOURS,
     ):
         if key in out:
             out[key] = int(out[key])

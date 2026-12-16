@@ -25,7 +25,9 @@
           "frost_heated": "Frostwarnung beheizte Räume unter",
           "frost_unheated": "Frostwarnung unbeheizte Räume unter",
           "outdoor_areas": "Außenbereiche",
-          "hot_areas": "Räume, die im Sommer heiß werden"
+          "hot_areas": "Räume, die im Sommer heiß werden",
+          "humidity_threshold": "Luftfeuchte hoch ab",
+          "humidity_hours": "Luftfeuchte hoch für mindestens"
         },
         "data_description": {
           "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
@@ -42,7 +44,9 @@
           "fire_temp": "Ab dieser Temperatur gibt es immer Alarm.",
           "frost_heated": "Beheizt ist ein Bereich mit Thermostat.",
           "outdoor_areas": "Ihre Temperatur wird nicht geprüft. Die Raumtemperatur kommt aus den Bereichseinstellungen von Home Assistant.",
-          "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter."
+          "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter.",
+          "humidity_threshold": "In beheizten Räumen; dauerhaft feuchte Luft deutet auf ein Leck oder Schimmel.",
+          "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht."
         }
       }
     },
@@ -75,7 +79,9 @@
           "frost_heated": "Frostwarnung beheizte Räume unter",
           "frost_unheated": "Frostwarnung unbeheizte Räume unter",
           "outdoor_areas": "Außenbereiche",
-          "hot_areas": "Räume, die im Sommer heiß werden"
+          "hot_areas": "Räume, die im Sommer heiß werden",
+          "humidity_threshold": "Luftfeuchte hoch ab",
+          "humidity_hours": "Luftfeuchte hoch für mindestens"
         },
         "data_description": {
           "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
@@ -92,7 +98,9 @@
           "fire_temp": "Ab dieser Temperatur gibt es immer Alarm.",
           "frost_heated": "Beheizt ist ein Bereich mit Thermostat.",
           "outdoor_areas": "Ihre Temperatur wird nicht geprüft. Die Raumtemperatur kommt aus den Bereichseinstellungen von Home Assistant.",
-          "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter."
+          "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter.",
+          "humidity_threshold": "In beheizten Räumen; dauerhaft feuchte Luft deutet auf ein Leck oder Schimmel.",
+          "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht."
         }
       }
     },
@@ -158,6 +166,24 @@
       },
       "erreichbarkeit": {
         "name": "Erreichbarkeit",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "geraete": {
+        "name": "Geräte",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "wetter": {
+        "name": "Wetter",
         "state": {
           "ok": "OK",
           "info": "Hinweis",
