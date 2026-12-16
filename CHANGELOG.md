@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Documentation
+
+- README: six example automations (critical push with acknowledge button, acknowledge from the
+  notification, warning push, light the way out on smoke/fire, outdoor siren after 5 unacknowledged
+  minutes, siren off) and how to test them with an event.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

@@ -81,23 +81,162 @@ A message has `key`, `category`, `level` (`alarm`, `warnung`, `wartung`, `demnae
 | `gefahrenmelder_erledigt` | a message is gone | the message |
 | `gefahrenmelder_quittiert` | alarms were acknowledged | `keys` |
 
-Upcoming work never fires `gefahrenmelder_meldung`. Example: a critical push for every alarm.
+Upcoming work never fires `gefahrenmelder_meldung`. Events fire only for changes, not at every restart.
+
+## Example automations
+
+The integration only detects and reports; what happens next is up to your automations. These six are what the author runs. Paste each one in **Settings > Automations > Create automation > ⋮ > Edit in YAML** and replace the example entities with yours. The IDs of the Gefahrenmelder's own entities follow your language: `sensor.gefahrenmelder_status` and `button.gefahrenmelder_quittieren` in German.
+
+### 1. Alarm: critical push with an acknowledge button
+
+A critical alert also comes through *Do not disturb* on iOS. The `tag` replaces an earlier notification for the same message.
 
 ```yaml
+alias: "Gefahrenmelder: Alarm melden"
+mode: parallel
+max: 20
 triggers:
   - trigger: event
     event_type: gefahrenmelder_meldung
     event_data:
       level: alarm
 actions:
-  - action: notify.mobile_app_phone
+  - parallel:
+      - action: notify.mobile_app_phone_1
+        continue_on_error: true
+        data: &alarm_push
+          title: "🚨 {{ trigger.event.data.title }}"
+          message: "{{ trigger.event.data.detail }}"
+          data:
+            tag: "{{ trigger.event.data.key }}"
+            group: gefahrenmelder
+            push:
+              sound: { name: default, critical: 1, volume: 1.0 }
+            actions:
+              - action: GEFAHRENMELDER_QUITTIEREN
+                title: Quittieren
+      - action: notify.mobile_app_phone_2
+        continue_on_error: true
+        data: *alarm_push
+```
+
+### 2. Acknowledge from the notification
+
+```yaml
+alias: "Gefahrenmelder: Quittieren vom Handy"
+triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: GEFAHRENMELDER_QUITTIEREN
+actions:
+  - action: button.press
+    target:
+      entity_id: button.gefahrenmelder_quittieren
+```
+
+### 3. Warnings: a normal push
+
+Low batteries, unreachable devices, device faults, damp rooms, storms with open windows, …
+
+```yaml
+alias: "Gefahrenmelder: Warnung melden"
+mode: parallel
+max: 20
+triggers:
+  - trigger: event
+    event_type: gefahrenmelder_meldung
+    event_data:
+      level: warnung
+actions:
+  - action: notify.mobile_app_phone_1
     data:
-      title: "{{ trigger.event.data.title }}"
+      title: "⚠️ {{ trigger.event.data.title }}"
       message: "{{ trigger.event.data.detail }}"
       data:
-        push:
-          sound: { name: default, critical: 1, volume: 1.0 }
+        tag: "{{ trigger.event.data.key }}"
+        group: gefahrenmelder
 ```
+
+### 4. Smoke or fire: light the way out
+
+Only for `smoke` and `fire`: on a gas or CO alarm, do **not** switch lights (sparks). Lights by floor leave garages and outdoor areas alone; list the shutters one by one so garage doors and awnings stay closed. Turn off air conditioning so it does not spread smoke, and heaters, including any automation that would switch them on again.
+
+```yaml
+alias: "Gefahrenmelder: Brand – Fluchtweg"
+triggers:
+  - trigger: event
+    event_type: gefahrenmelder_meldung
+    event_data: { level: alarm, kind: smoke }
+  - trigger: event
+    event_type: gefahrenmelder_meldung
+    event_data: { level: alarm, kind: fire }
+actions:
+  - parallel:
+      - action: light.turn_on
+        continue_on_error: true
+        target:
+          floor_id: [basement, ground_floor, first_floor]
+        data:
+          brightness_pct: 100
+      - action: cover.open_cover
+        continue_on_error: true
+        target:
+          entity_id:
+            - cover.living_room_shutter
+            - cover.kitchen_shutter
+      - action: climate.turn_off
+        continue_on_error: true
+        target:
+          entity_id: climate.air_conditioner
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id: switch.infrared_heater
+```
+
+### 5. Not acknowledged after 5 minutes: outdoor siren
+
+Checks the status sensor, so a test event or an alarm that ended in the meantime does not sound the siren. In Germany an outdoor siren may sound for at most 3 minutes.
+
+```yaml
+alias: "Gefahrenmelder: Eskalation Außensirene"
+triggers:
+  - trigger: event
+    event_type: gefahrenmelder_meldung
+    event_data:
+      level: alarm
+actions:
+  - delay: { minutes: 5 }
+  - condition: template
+    value_template: >-
+      {{ state_attr('sensor.gefahrenmelder_status', 'messages') | default([], true)
+         | selectattr('level', 'eq', 'alarm') | rejectattr('acknowledged') | list | count > 0 }}
+  - action: siren.turn_on
+    target:
+      entity_id: siren.outdoor
+    data:
+      duration: 180
+```
+
+### 6. Acknowledged: siren off
+
+```yaml
+alias: "Gefahrenmelder: Quittiert – Sirene aus"
+triggers:
+  - trigger: event
+    event_type: gefahrenmelder_quittiert
+actions:
+  - action: siren.turn_off
+    target:
+      entity_id: siren.outdoor
+```
+
+### Testing
+
+Fire a test event under **Developer tools > Events**: event type `gefahrenmelder_meldung`, data
+`{"key": "test", "level": "alarm", "kind": "test", "title": "Test-Alarm", "detail": "Nur ein Test"}`.
+Automation 1 sends the push; automation 4 does not react to `kind: test`, and automation 5 finds no open alarm after 5 minutes, so the siren stays off.
 
 ## Dashboard card
 
