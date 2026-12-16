@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 ### Added
 
 - Integration **Gefahrenmelder**: finds smoke, gas, CO and water detectors, batteries and devices by
