@@ -59,7 +59,8 @@ DEFAULTS = {
     CONF_RISE_KELVIN: 3.0,
     CONF_RISE_MINUTES: 10,
     CONF_RISE_MIN_TEMP: 28,
-    CONF_HEAT_WARNING: 35,
+    # Rooms of a real house reached 38 °C in summer.
+    CONF_HEAT_WARNING: 40,
     CONF_FIRE_TEMP: 50,
     CONF_FROST_HEATED: 10,
     CONF_FROST_UNHEATED: 3,

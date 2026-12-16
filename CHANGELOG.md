@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+### Changed
+
+- "Too hot" now starts at 40 °C instead of 35 °C: living rooms can reach 38 °C on summer days.
+  Setups still on the old 35 °C move to 40 °C; a value you chose yourself stays.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

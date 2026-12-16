@@ -18,9 +18,19 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_FILE, CARD_URL, CONF_HOT_AREAS, CONF_OUTDOOR_AREAS, DOMAIN
+from .const import (
+    CARD_FILE,
+    CARD_URL,
+    CONF_HEAT_WARNING,
+    CONF_HOT_AREAS,
+    CONF_OUTDOOR_AREAS,
+    DEFAULTS,
+    DOMAIN,
+)
+
 from .coordinator import GefahrenmelderConfigEntry, GefahrenmelderCoordinator
 
+OLD_HEAT_WARNING = 35  # default until 0.2.0; rooms reach 38 °C in summer
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.TODO]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _HERE = Path(__file__).parent
@@ -46,7 +56,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: GefahrenmelderConfigEntry) -> bool:
-    """1.1 → 1.2: room temperatures arrived; suggest outdoor and hot areas once."""
+    """1.1 → 1.2: suggest outdoor and hot areas once. 1.2 → 1.3: too hot from 40 °C."""
     if entry.version > 1:
         return False
     if entry.minor_version < 2:
@@ -57,6 +67,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: GefahrenmelderConfigEn
         for key in (CONF_OUTDOOR_AREAS, CONF_HOT_AREAS):
             options.setdefault(key, suggested[key])
         hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    if entry.minor_version < 3:
+        options = {**entry.options}
+        # Only the untouched old default moves; a value the user chose stays.
+        if options.get(CONF_HEAT_WARNING) == OLD_HEAT_WARNING:
+            options[CONF_HEAT_WARNING] = DEFAULTS[CONF_HEAT_WARNING]
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=3)
     return True
 
 

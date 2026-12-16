@@ -383,7 +383,8 @@ def test_fire_temperature_is_always_an_alarm():
 
 
 def test_too_hot_except_in_hot_rooms():
-    assert kinds(analyse([], NOW, settings(), [room(value="36")])) == ["heat"]
+    assert analyse([], NOW, settings(), [room(value="38")]).messages == []  # a summer day
+    assert kinds(analyse([], NOW, settings(), [room(value="40")])) == ["heat"]
     assert analyse([], NOW, settings(), [room("Dachboden", "38", hot=True)]).messages == []
 
 
