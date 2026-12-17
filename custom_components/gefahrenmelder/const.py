@@ -32,6 +32,9 @@ CONF_OUTDOOR_AREAS = "outdoor_areas"
 CONF_HOT_AREAS = "hot_areas"
 CONF_HUMIDITY_THRESHOLD = "humidity_threshold"
 CONF_HUMIDITY_HOURS = "humidity_hours"
+CONF_NAS_CPU_WARNING = "nas_cpu_warning"
+CONF_NAS_HDD_WARNING = "nas_hdd_warning"
+CONF_NAS_SSD_WARNING = "nas_ssd_warning"
 
 DEFAULTS = {
     CONF_REPLACEMENT_LEAD_MONTHS: 6,
@@ -71,6 +74,10 @@ DEFAULTS = {
     # Heated rooms of a real house stayed above 70 % for at most 5 hours (bathroom).
     CONF_HUMIDITY_THRESHOLD: 70,
     CONF_HUMIDITY_HOURS: 12,
+    # NAS: hard disks are mostly rated up to 60 °C, SSDs up to 70–80 °C.
+    CONF_NAS_CPU_WARNING: 90,
+    CONF_NAS_HDD_WARNING: 55,
+    CONF_NAS_SSD_WARNING: 70,
 }
 
 # Area names suggested in the setup (as a suggestion only; the user confirms them).

@@ -551,3 +551,133 @@ def test_no_message_without_open_windows_minor_warnings_or_outdoor_windows():
 def test_no_warning_service_no_weather_tile():
     result = analyse([window("w1", "Bad")], NOW, settings())
     assert "wetter" not in [t["key"] for t in result.categories]
+
+
+# --- NAS ---------------------------------------------------------------------------------
+
+
+def nas_ent(entity_id, key, state, dc=None, unit=None, changed=HOUR_AGO):
+    e = ent(entity_id, state, "ugreen", dc, None, unit, changed)
+    e.unique_id = f"01ENTRY_{key}"
+    return e
+
+
+def nas(
+    cpu=50,
+    hdd=31,
+    ssd=36,
+    disk_status="Normal",
+    pool_status="Normal",
+    fan="Normal",
+    temp_code="0",
+    offline=False,
+):
+    def s(x):
+        return "unavailable" if offline else x
+
+    main = Device(
+        "nas",
+        "UGREEN DXP4800 Pro",
+        "Büro",
+        [
+            nas_ent("sensor.nas_cpu_temperature", "cpu_temperature", s(cpu), "temperature", "°C"),
+            nas_ent("sensor.nas_gpu_temperature", "gpu_temperature", s(0), "temperature", "°C"),
+            nas_ent("sensor.nas_temperature_status_code", "temperature_status", s(temp_code)),
+            nas_ent(
+                "sensor.nas_temperature_message", "temperature_message", s("Temperatur zu hoch")
+            ),
+            nas_ent("sensor.nas_status", "status", s("0")),
+            nas_ent("sensor.nas_cpu_status", "cpu_status", s("0")),
+            nas_ent("sensor.nas_fan", "fan_status_overall", s(fan)),
+        ],
+    )
+    hdd_dev = Device(
+        "hdd",
+        "UGREEN DXP4800 Pro (Pool 1 | Disk 1)",
+        "Büro",
+        [
+            nas_ent("sensor.d1_temp", "disk1_pool1_temperature", s(hdd), "temperature", "°C"),
+            nas_ent("sensor.d1_type", "disk1_pool1_type", s("HDD")),
+            nas_ent("sensor.d1_label", "disk1_pool1_label", s("Festplatte 3")),
+            nas_ent("sensor.d1_status", "disk1_pool1_status", s(disk_status)),
+        ],
+    )
+    ssd_dev = Device(
+        "ssd",
+        "UGREEN DXP4800 Pro (Pool 2 | Disk 1)",
+        "Büro",
+        [
+            nas_ent("sensor.d2_temp", "disk1_pool2_temperature", s(ssd), "temperature", "°C"),
+            nas_ent("sensor.d2_type", "disk1_pool2_type", s("M.2")),
+            nas_ent("sensor.d2_label", "disk1_pool2_label", s("M.2-Festplatte 2")),
+        ],
+    )
+    pool = Device(
+        "pool",
+        "UGREEN DXP4800 Pro (Pool 1)",
+        "Büro",
+        [
+            nas_ent("sensor.p1_status", "pool1_status", s(pool_status)),
+            nas_ent("sensor.p1_label", "pool1_label", s("Speicherpool 1")),
+        ],
+    )
+    return [main, hdd_dev, ssd_dev, pool]
+
+
+def test_quiet_nas_counts_as_one_monitored_device():
+    result = analyse(nas(), NOW, settings())
+    assert result.messages == []
+    assert tile(result, "geraete")["value"] == "alle ok"
+    assert tile(result, "geraete")["detail"] == "1 überwacht"
+    assert tile(result, "erreichbarkeit")["detail"] == "1 Geräte"
+
+
+def test_hot_disks_and_cpu_use_their_own_thresholds():
+    result = analyse(nas(cpu=91, hdd=56, ssd=65), NOW, settings())
+    titles = sorted(m["title"] for m in result.messages)
+    assert titles == ["Festplatte 3 zu heiß", "NAS-CPU zu heiß"]
+    hdd = next(m for m in result.messages if m["title"] == "Festplatte 3 zu heiß")
+    assert hdd["level"] == WARNING
+    assert hdd["category"] == "geraete"
+    assert hdd["detail"] == "56 °C, Warnung ab 55 °C · UGREEN DXP4800 Pro"
+    assert hdd["area"] == "Büro"
+    ssd = analyse(nas(ssd=71), NOW, settings())
+    assert [m["title"] for m in ssd.messages] == ["M.2-Festplatte 2 zu heiß"]
+    assert tile(ssd, "geraete")["state"] == WARNING
+
+
+def test_a_disk_warning_clears_only_3_kelvin_below():
+    key = "nas_temp:sensor.d1_temp"
+    assert analyse(nas(hdd=54), NOW, settings(), active={key}).messages
+    assert not analyse(nas(hdd=54), NOW, settings()).messages
+    assert not analyse(nas(hdd=51), NOW, settings(), active={key}).messages
+
+
+def test_nas_health_states_are_warnings():
+    result = analyse(
+        nas(disk_status="Warnung", pool_status="Beschädigt", fan="Abnormal", temp_code="2"),
+        NOW,
+        settings(),
+    )
+    titles = sorted(m["title"] for m in result.messages)
+    assert titles == [
+        "Festplatte 3: Warnung",
+        "NAS meldet Temperatur",
+        "NAS-Lüfter: Abnormal",
+        "Speicherpool 1: Beschädigt",
+    ]
+    code = next(m for m in result.messages if m["title"] == "NAS meldet Temperatur")
+    assert code["detail"] == "Temperatur zu hoch"
+    assert all(m["level"] == WARNING for m in result.messages)
+
+
+def test_offline_nas_is_one_device_not_every_disk():
+    result = analyse(nas(offline=True), NOW, settings())
+    offline = [m for m in result.messages if m["kind"] == "offline"]
+    assert [m["device"] for m in offline] == ["UGREEN DXP4800 Pro"]
+    assert not [m for m in result.messages if m["kind"].startswith("nas")]
+
+
+def test_excluded_nas_is_not_checked():
+    result = analyse(nas(cpu=99), NOW, settings(excluded_devices={"nas", "hdd", "ssd", "pool"}))
+    assert result.messages == []

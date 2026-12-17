@@ -6,6 +6,7 @@ Every user-facing text is German, like the rest of the integration.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -60,6 +61,22 @@ HAZARD_CLASSES = {
 }
 # Devices of these domains are always checked for reachability.
 ALWAYS_MONITORED_DOMAINS = {"camera", "siren", "alarm_control_panel"}
+
+# NAS integrations, read by the key at the end of the unique id ("<entry id>_<key>").
+NAS_PLATFORMS = {"ugreen"}
+_NAS_PART = r"(?:cache_)?disk\d+_pool\d+|standalone_disk\d+|(?:cache_)?pool\d+|volume\d+_pool\d+"
+NAS_DISK_TEMP_RE = re.compile(r"^((?:cache_)?disk\d+_pool\d+|standalone_disk\d+)_temperature$")
+NAS_PART_STATUS_RE = re.compile(r"^(" + _NAS_PART + r")_(status|health)$")
+NAS_SSD_TYPES = {"ssd", "m.2", "nvme"}
+NAS_OK = {"normal"}
+# Status codes of the NAS itself: "0" means normal; the message entity explains the rest.
+NAS_CODES = {
+    "status": ("System", "message"),
+    "temperature_status": ("Temperatur", "temperature_message"),
+    "cpu_status": ("CPU-Temperatur", None),
+}
+# Kelvin a temperature must fall below its threshold before a warning clears.
+NAS_HYSTERESIS = 3.0
 
 
 @dataclass
@@ -141,6 +158,9 @@ class Settings:
     frost_unheated: float = 3.0
     humidity_threshold: float = 70.0
     humidity_hours: int = 12
+    nas_cpu_warning: float = 90.0
+    nas_hdd_warning: float = 55.0
+    nas_ssd_warning: float = 70.0
 
 
 @dataclass
@@ -614,6 +634,160 @@ def _device_faults(
     return checked
 
 
+# --- NAS --------------------------------------------------------------------------------------
+
+
+def _nas_key(entity: Entity) -> Optional[str]:
+    if entity.platform not in NAS_PLATFORMS or not entity.unique_id or "_" not in entity.unique_id:
+        return None
+    return entity.unique_id.split("_", 1)[1]
+
+
+def _nas(
+    devices: List[Device],
+    settings: Settings,
+    active: Set[str],
+    out: List[Dict[str, Any]],
+) -> Tuple[int, Set[str], Set[str]]:
+    """N1: NAS temperatures (CPU, hard disks, SSDs) and the NAS's own health states.
+
+    Returns (NAS checked, main device ids, part device ids). Disks, pools and volumes are
+    devices of their own below the NAS; only the NAS itself counts for reachability.
+    """
+    keyed: Dict[str, Tuple[Device, Entity]] = {}
+    for device in devices:
+        if device.id in settings.excluded_devices:
+            continue
+        for entity in device.entities:
+            key = _nas_key(entity)
+            if key is not None and entity.unique_id:
+                keyed[entity.unique_id] = (device, entity)
+    if not keyed:
+        return 0, set(), set()
+
+    mains: Dict[str, Device] = {}
+    parts: Set[str] = set()
+    for device, entity in keyed.values():
+        key = _nas_key(entity) or ""
+        if key == "cpu_temperature" or key in NAS_CODES:
+            mains[device.id] = device
+    for device, _entity in keyed.values():
+        if device.id not in mains:
+            parts.add(device.id)
+
+    def sibling(entity: Entity, key: str) -> Optional[Entity]:
+        prefix = (entity.unique_id or "").split("_", 1)[0]
+        found = keyed.get(f"{prefix}_{key}")
+        return found[1] if found and found[1].available else None
+
+    def nas_name(entity: Entity) -> str:
+        prefix = (entity.unique_id or "").split("_", 1)[0]
+        for device in mains.values():
+            if any((e.unique_id or "").startswith(prefix + "_") for e in device.entities):
+                return device.name
+        return "NAS"
+
+    def hot(device: Device, entity: Entity, label: str, threshold: float, what: str) -> None:
+        value = entity.number()
+        if value is None or value <= 0:
+            return
+        msg_key = f"nas_temp:{entity.entity_id}"
+        limit = threshold - NAS_HYSTERESIS if msg_key in active else threshold
+        if value < limit:
+            return
+        out.append(
+            _message(
+                msg_key,
+                DEVICES,
+                WARNING,
+                "nas_temperature",
+                f"{label} zu heiß",
+                f"{_fmt_number(value)} °C, Warnung ab {_fmt_number(threshold)} °C · {nas_name(entity)}",
+                group=f"{what} zu heiß",
+                unit="Meldungen",
+                device=device,
+                entity=entity,
+                since=entity.last_changed,
+            )
+        )
+
+    for device, entity in keyed.values():
+        key = _nas_key(entity) or ""
+        if not entity.available:
+            continue
+        if key == "cpu_temperature":
+            hot(device, entity, "NAS-CPU", settings.nas_cpu_warning, "NAS")
+            continue
+        match = NAS_DISK_TEMP_RE.match(key)
+        if match:
+            part = match.group(1)
+            kind = sibling(entity, f"{part}_type")
+            label_entity = sibling(entity, f"{part}_label")
+            label = label_entity.state if label_entity else device.name
+            is_ssd = kind is not None and kind.state.lower() in NAS_SSD_TYPES
+            threshold = settings.nas_ssd_warning if is_ssd else settings.nas_hdd_warning
+            hot(device, entity, label, threshold, "NAS-Platte")
+            continue
+        match = NAS_PART_STATUS_RE.match(key)
+        if match and entity.state.lower() not in NAS_OK:
+            part = match.group(1)
+            label_entity = sibling(entity, f"{part}_label")
+            label = label_entity.state if label_entity else device.name
+            what = "Zustand" if match.group(2) == "health" else "Status"
+            out.append(
+                _message(
+                    f"nas_state:{entity.entity_id}",
+                    DEVICES,
+                    WARNING,
+                    "nas_state",
+                    f"{label}: {entity.state}",
+                    f"{what} nicht normal · {nas_name(entity)}",
+                    group="NAS-Speicher gestört",
+                    unit="Meldungen",
+                    device=device,
+                    entity=entity,
+                    since=entity.last_changed,
+                )
+            )
+            continue
+        if key == "fan_status_overall" and entity.state.lower() not in NAS_OK:
+            out.append(
+                _message(
+                    f"nas_state:{entity.entity_id}",
+                    DEVICES,
+                    WARNING,
+                    "nas_state",
+                    f"NAS-Lüfter: {entity.state}",
+                    f"Lüfter nicht normal · {device.name}",
+                    group="NAS gestört",
+                    unit="Meldungen",
+                    device=device,
+                    entity=entity,
+                    since=entity.last_changed,
+                )
+            )
+            continue
+        if key in NAS_CODES and entity.state not in ("0", "0.0"):
+            label, message_key = NAS_CODES[key]
+            text = sibling(entity, message_key) if message_key else None
+            out.append(
+                _message(
+                    f"nas_state:{entity.entity_id}",
+                    DEVICES,
+                    WARNING,
+                    "nas_state",
+                    f"NAS meldet {label}",
+                    text.state if text else f"Statuscode {entity.state} · {device.name}",
+                    group="NAS gestört",
+                    unit="Meldungen",
+                    device=device,
+                    entity=entity,
+                    since=entity.last_changed,
+                )
+            )
+    return len(mains), set(mains), parts
+
+
 # --- official warnings and open windows ----------------------------------------------------
 
 
@@ -749,15 +923,25 @@ def _reachability(
     now: datetime,
     settings: Settings,
     out: List[Dict[str, Any]],
+    always: Optional[Set[str]] = None,
+    skip: Optional[Set[str]] = None,
 ) -> Tuple[int, int]:
-    """E1. Returns (monitored, offline)."""
+    """E1. Returns (monitored, offline).
+
+    ``always``: devices checked whatever their integration (a NAS); ``skip``: devices that
+    go offline together with another one (its disks and volumes).
+    """
+    always = always or set()
+    skip = skip or set()
     monitored = offline = 0
     limit = timedelta(minutes=settings.offline_minutes)
     for device in devices:
-        if device.id in settings.excluded_devices or not device.entities:
+        if device.id in settings.excluded_devices or not device.entities or device.id in skip:
             continue
-        important = device.id in detector_ids or any(
-            e.domain in ALWAYS_MONITORED_DOMAINS for e in device.entities
+        important = (
+            device.id in detector_ids
+            or device.id in always
+            or any(e.domain in ALWAYS_MONITORED_DOMAINS for e in device.entities)
         )
         selected = any(e.platform in settings.monitored_platforms for e in device.entities)
         if not (important or selected or device.id in home_battery_devices):
@@ -852,7 +1036,9 @@ def analyse(
     settings: Settings,
     rooms: Optional[List[Room]] = None,
     history: Optional[Dict[str, List[Tuple[datetime, float]]]] = None,
+    active: Optional[Set[str]] = None,
 ) -> Result:
+    """``active``: keys of the messages open before this run (for hysteresis)."""
     messages: List[Dict[str, Any]] = []
     entities = {e.entity_id: e for d in devices for e in d.entities}
     rooms = rooms or []
@@ -862,6 +1048,8 @@ def analyse(
     rooms_checked = _temperatures(rooms, history or {}, now, settings, messages)
     _humidity(rooms, settings, messages)
     fault_devices = _device_faults(devices, detectors, settings, messages)
+    nas_count, nas_mains, nas_parts = _nas(devices, settings, active or set(), messages)
+    fault_devices += nas_count
     weather = _weather(devices, rooms, messages)
     temps = _home_battery(entities, settings, messages)
     battery_devices = _batteries(devices, settings, messages)
@@ -875,6 +1063,8 @@ def analyse(
         now,
         settings,
         messages,
+        always=nas_mains,
+        skip=nas_parts,
     )
     messages.sort(key=lambda m: (-_RANK[m["level"]], m["due"] or "", m["title"]))
 

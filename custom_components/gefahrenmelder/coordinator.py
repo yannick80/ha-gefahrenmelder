@@ -40,6 +40,9 @@ from .const import (
     CONF_HEAT_WARNING,
     CONF_HOT_AREAS,
     CONF_HUMIDITY_HOURS,
+    CONF_NAS_CPU_WARNING,
+    CONF_NAS_HDD_WARNING,
+    CONF_NAS_SSD_WARNING,
     CONF_HUMIDITY_THRESHOLD,
     CONF_OUTDOOR_AREAS,
     CONF_RISE_KELVIN,
@@ -108,6 +111,9 @@ def settings_from(options: dict[str, Any]) -> Settings:
         frost_unheated=float(opt[CONF_FROST_UNHEATED]),
         humidity_threshold=float(opt[CONF_HUMIDITY_THRESHOLD]),
         humidity_hours=int(opt[CONF_HUMIDITY_HOURS]),
+        nas_cpu_warning=float(opt[CONF_NAS_CPU_WARNING]),
+        nas_hdd_warning=float(opt[CONF_NAS_HDD_WARNING]),
+        nas_ssd_warning=float(opt[CONF_NAS_SSD_WARNING]),
     )
 
 
@@ -339,6 +345,7 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
             settings,
             rooms,
             self._temp_history,
+            set(self._known or {}),
         )
         self._track(result.trigger_entities)
         self._update_known(result, now)

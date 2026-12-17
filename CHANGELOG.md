@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- NAS monitoring for the UGREEN NAS integration: hard disks from 55 °C, SSDs from 70 °C and the
+  CPU from 90 °C are a warning (options; a warning clears 3 K below), and so are disks, pools and
+  volumes that are not "Normal", a fan fault and the NAS's own temperature or system status code.
+  All on the "Geräte" tile.
+- The NAS is always checked for reachability, counted once: its disks, pools and volumes (devices
+  of their own) are not reported separately.
+
 ## [0.4.0] - 2026-12-16
 
 ### Changed

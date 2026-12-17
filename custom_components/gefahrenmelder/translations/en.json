@@ -27,7 +27,10 @@
           "outdoor_areas": "Outdoor areas",
           "hot_areas": "Rooms that get hot in summer",
           "humidity_threshold": "Humidity high from",
-          "humidity_hours": "Humidity high for at least"
+          "humidity_hours": "Humidity high for at least",
+          "nas_hdd_warning": "NAS hard disk too hot from",
+          "nas_ssd_warning": "NAS SSD too hot from",
+          "nas_cpu_warning": "NAS CPU too hot from"
         },
         "data_description": {
           "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
@@ -46,7 +49,10 @@
           "outdoor_areas": "Their temperature is not checked. The room temperature is the one chosen in the area settings of Home Assistant.",
           "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply.",
           "humidity_threshold": "In heated rooms; air that stays damp hints at a leak or mould.",
-          "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only."
+          "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only.",
+          "nas_hdd_warning": "For a UGREEN NAS (integration \"UGREEN NAS\"). Most hard disks are rated up to 60 °C. A warning clears 3 K below.",
+          "nas_ssd_warning": "M.2 and SATA SSDs, mostly rated up to 70–80 °C.",
+          "nas_cpu_warning": "The processor slows down by itself from about 100 °C."
         }
       }
     },
@@ -81,7 +87,10 @@
           "outdoor_areas": "Outdoor areas",
           "hot_areas": "Rooms that get hot in summer",
           "humidity_threshold": "Humidity high from",
-          "humidity_hours": "Humidity high for at least"
+          "humidity_hours": "Humidity high for at least",
+          "nas_hdd_warning": "NAS hard disk too hot from",
+          "nas_ssd_warning": "NAS SSD too hot from",
+          "nas_cpu_warning": "NAS CPU too hot from"
         },
         "data_description": {
           "replacement_lead_months": "How long before the due date a replacement shows under upcoming.",
@@ -100,7 +109,10 @@
           "outdoor_areas": "Their temperature is not checked. The room temperature is the one chosen in the area settings of Home Assistant.",
           "hot_areas": "For example the attic: no too-hot warning; rise and fire suspicion still apply.",
           "humidity_threshold": "In heated rooms; air that stays damp hints at a leak or mould.",
-          "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only."
+          "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only.",
+          "nas_hdd_warning": "For a UGREEN NAS (integration \"UGREEN NAS\"). Most hard disks are rated up to 60 °C. A warning clears 3 K below.",
+          "nas_ssd_warning": "M.2 and SATA SSDs, mostly rated up to 70–80 °C.",
+          "nas_cpu_warning": "The processor slows down by itself from about 100 °C."
         }
       }
     },
