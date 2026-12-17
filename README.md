@@ -21,6 +21,7 @@ A Home Assistant integration that puts **everything that protects your home on o
   - Outdoor areas are skipped.
 - **Damp rooms**: a heated room above 70 % humidity for 12 hours in a row (hourly means from the recorder) hints at a leak or mould. A shower keeps a bathroom this damp for a few hours only.
 - **Device faults**: every `problem` sensor (heat pump, appliances, air conditioners …) on its own tile. Faults of detectors (e.g. a leak sensor's cable unplugged) count for their detector's category. Noisy devices (e.g. a coffee machine's "empty the grounds") go into *Exclude devices*.
+- **NAS** ([UGREEN NAS](https://github.com/Tom-Bom-badil/home-assistant_ugreen-nas) integration): too-hot hard disks, SSDs and CPU, disks, pools or volumes that are not *Normal*, a fan fault and the NAS's own temperature and system warnings, all on the *Geräte* tile. A temperature warning clears only 3 K below its threshold. The NAS counts once for reachability, not each of its disks.
 - **Official warnings and open windows**: a warning from NINA (moderate or worse) while windows are open is a warning on the *Wetter* tile, with the rooms.
 - **Home battery temperature** with warning and alarm thresholds.
 - **Low batteries** of all devices, as a percentage or a low flag. Phones, speakers and the charge of a home battery are ignored by default.
@@ -59,6 +60,7 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Outdoor areas | suggested by name | Not checked for temperature. |
 | Rooms that get hot in summer | suggested by name | No too-hot warning. |
 | Humidity high from / for at least | 70 % / 12 h | Heated rooms only. |
+| NAS hard disk / SSD / CPU too hot from | 55 °C / 70 °C / 90 °C | Most hard disks are rated up to 60 °C. |
 
 ## Entities
 

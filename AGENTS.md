@@ -8,7 +8,8 @@ custom_components/gefahrenmelder/
   analysis.py      pure: rules, messages, tiles (no Home Assistant imports)
                    room temperatures come as Room objects + an in-memory history;
                    humidity streaks (hours) are computed by the coordinator from recorder
-                   statistics; official warnings come from NINA by translation key/unique ID
+                   statistics; official warnings come from NINA by translation key/unique ID;
+                   NAS values (UGREEN) by the key after the entry ID in the unique ID
   coordinator.py   snapshot of registries + states, rooms from the area settings, last hour of
                    room temperatures from state events, runs the analysis every minute and on
                    detector/temperature changes, events, acknowledgements, done history (Store)
@@ -22,7 +23,7 @@ docs/
   preview.html     the real card with mocked ha-card/ha-icon; ?data=live reads docs/live.json
 tests/
   test_analysis.py    rules without Home Assistant (detectors, batteries, reachability, temperatures,
-                      device faults, humidity, warnings and windows)
+                      device faults, humidity, warnings and windows, NAS)
   test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list,
                       room temperatures, entry migration, humidity streak
   card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019,

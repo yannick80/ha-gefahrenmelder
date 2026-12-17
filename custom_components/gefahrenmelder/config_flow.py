@@ -24,6 +24,9 @@ from .const import (
     CONF_HOT_AREAS,
     CONF_HUMIDITY_HOURS,
     CONF_HUMIDITY_THRESHOLD,
+    CONF_NAS_CPU_WARNING,
+    CONF_NAS_HDD_WARNING,
+    CONF_NAS_SSD_WARNING,
     CONF_OUTDOOR_AREAS,
     CONF_RISE_KELVIN,
     CONF_RISE_MIN_TEMP,
@@ -164,6 +167,15 @@ def options_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
             ),
             vol.Required(CONF_HUMIDITY_HOURS, default=opt[CONF_HUMIDITY_HOURS]): _number(
                 1, 72, "h"
+            ),
+            vol.Required(CONF_NAS_HDD_WARNING, default=opt[CONF_NAS_HDD_WARNING]): _number(
+                30, 90, "°C"
+            ),
+            vol.Required(CONF_NAS_SSD_WARNING, default=opt[CONF_NAS_SSD_WARNING]): _number(
+                30, 100, "°C"
+            ),
+            vol.Required(CONF_NAS_CPU_WARNING, default=opt[CONF_NAS_CPU_WARNING]): _number(
+                50, 110, "°C"
             ),
             vol.Optional(
                 CONF_OUTDOOR_AREAS, default=opt[CONF_OUTDOOR_AREAS]

@@ -27,7 +27,10 @@
           "outdoor_areas": "Außenbereiche",
           "hot_areas": "Räume, die im Sommer heiß werden",
           "humidity_threshold": "Luftfeuchte hoch ab",
-          "humidity_hours": "Luftfeuchte hoch für mindestens"
+          "humidity_hours": "Luftfeuchte hoch für mindestens",
+          "nas_hdd_warning": "NAS-Festplatte zu heiß ab",
+          "nas_ssd_warning": "NAS-SSD zu heiß ab",
+          "nas_cpu_warning": "NAS-CPU zu heiß ab"
         },
         "data_description": {
           "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
@@ -46,7 +49,10 @@
           "outdoor_areas": "Ihre Temperatur wird nicht geprüft. Die Raumtemperatur kommt aus den Bereichseinstellungen von Home Assistant.",
           "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter.",
           "humidity_threshold": "In beheizten Räumen; dauerhaft feuchte Luft deutet auf ein Leck oder Schimmel.",
-          "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht."
+          "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht.",
+          "nas_hdd_warning": "Für ein UGREEN-NAS (Integration „UGREEN NAS“). Die meisten Festplatten sind bis 60 °C ausgelegt. Eine Warnung endet erst 3 K darunter.",
+          "nas_ssd_warning": "M.2- und SATA-SSDs, meist bis 70–80 °C ausgelegt.",
+          "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst."
         }
       }
     },
@@ -81,7 +87,10 @@
           "outdoor_areas": "Außenbereiche",
           "hot_areas": "Räume, die im Sommer heiß werden",
           "humidity_threshold": "Luftfeuchte hoch ab",
-          "humidity_hours": "Luftfeuchte hoch für mindestens"
+          "humidity_hours": "Luftfeuchte hoch für mindestens",
+          "nas_hdd_warning": "NAS-Festplatte zu heiß ab",
+          "nas_ssd_warning": "NAS-SSD zu heiß ab",
+          "nas_cpu_warning": "NAS-CPU zu heiß ab"
         },
         "data_description": {
           "replacement_lead_months": "So lange vorher erscheint der Tausch unter „Demnächst“.",
@@ -100,7 +109,10 @@
           "outdoor_areas": "Ihre Temperatur wird nicht geprüft. Die Raumtemperatur kommt aus den Bereichseinstellungen von Home Assistant.",
           "hot_areas": "Zum Beispiel der Dachboden: keine Übertemperatur-Warnung, Anstieg und Brandverdacht gelten weiter.",
           "humidity_threshold": "In beheizten Räumen; dauerhaft feuchte Luft deutet auf ein Leck oder Schimmel.",
-          "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht."
+          "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht.",
+          "nas_hdd_warning": "Für ein UGREEN-NAS (Integration „UGREEN NAS“). Die meisten Festplatten sind bis 60 °C ausgelegt. Eine Warnung endet erst 3 K darunter.",
+          "nas_ssd_warning": "M.2- und SATA-SSDs, meist bis 70–80 °C ausgelegt.",
+          "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst."
         }
       }
     },
