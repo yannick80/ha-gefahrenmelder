@@ -8,7 +8,14 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    CoreState,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -263,6 +270,9 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
         self._acknowledged: set[str] = set()
         self._history: list[dict[str, Any]] = []
         self._known: dict[str, dict[str, Any]] | None = None
+        # Devices reported offline, with the start of the outage. Stored: after a restart
+        # the states only tell when Home Assistant started.
+        self._offline: dict[str, datetime] = {}
         self._tracked: tuple[str, ...] = ()
         self._unsub_states: CALLBACK_TYPE | None = None
         self._temp_history: dict[str, list[tuple[datetime, float]]] = {}
@@ -274,10 +284,18 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
         stored = await self._store.async_load() or {}
         self._acknowledged = set(stored.get("acknowledged", []))
         self._history = list(stored.get("history", []))
+        for device_id, value in stored.get("offline", {}).items():
+            if (since := dt_util.parse_datetime(value)) is not None:
+                self._offline[device_id] = since
 
     def _save(self) -> None:
         self._store.async_delay_save(
-            lambda: {"acknowledged": sorted(self._acknowledged), "history": self._history}, 5
+            lambda: {
+                "acknowledged": sorted(self._acknowledged),
+                "history": self._history,
+                "offline": {k: v.isoformat() for k, v in self._offline.items()},
+            },
+            5,
         )
 
     def reset_known(self) -> None:
@@ -339,16 +357,19 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
         for room in rooms:
             if room.humidity is not None:
                 room.humid_hours = humid.get(room.humidity.entity_id, 0.0)
+        devices = build_devices(self.hass, settings.home_battery_entities)
         result = analyse(
-            build_devices(self.hass, settings.home_battery_entities),
+            devices,
             now,
             settings,
             rooms,
             self._temp_history,
             set(self._known or {}),
+            self._offline,
         )
         self._track(result.trigger_entities)
         self._update_known(result, now)
+        self._update_offline(result, {d.id for d in devices}, now)
         return GefahrenmelderData(
             result=result,
             acknowledged=sorted(self._acknowledged),
@@ -409,8 +430,11 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
             for key, message in current.items():
                 old = self._known.get(key)
                 # Report new messages and messages that got worse (e.g. upcoming → due).
-                if message["level"] != UPCOMING and (
-                    old is None or old["level"] != message["level"]
+                if (
+                    message["level"] != UPCOMING
+                    and (old is None or old["level"] != message["level"])
+                    # Reported before the restart; its states came back only now.
+                    and not (message["kind"] == "offline" and message["device_id"] in self._offline)
                 ):
                     self.hass.bus.async_fire(EVENT_MESSAGE, message)
             for key, message in self._known.items():
@@ -427,6 +451,25 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
             changed = True
         self._known = current
         if changed:
+            self._save()
+
+    def _update_offline(self, result: Result, seen: set[str], now: datetime) -> None:
+        """Remember the devices reported offline until they are back.
+
+        While Home Assistant starts, devices whose integration has not loaded yet have no
+        states at all: they stay remembered until the start is complete.
+        """
+        offline = {
+            m["device_id"]: dt_util.parse_datetime(m["since"]) if m["since"] else None
+            for m in result.messages
+            if m["kind"] == "offline"
+        }
+        started = self.hass.state is CoreState.running
+        current = {k: v for k, v in self._offline.items() if not started and k not in seen}
+        for device_id, since in offline.items():
+            current[device_id] = since or self._offline.get(device_id) or now
+        if current != self._offline:
+            self._offline = current
             self._save()
 
     async def async_acknowledge(self) -> None:
