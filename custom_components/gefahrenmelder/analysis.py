@@ -47,6 +47,10 @@ TK_WARNING = "warning"
 WARNING_PLATFORMS = {"nina"}
 QUIET_SEVERITIES = {"minor"}
 
+# Container updates (Portainer): the versions are image digests; a sibling sensor has the image.
+IMAGE_DIGEST = "sha256:"
+TK_CONTAINER_IMAGE = "image"
+
 UNAVAILABLE = "unavailable"
 UNKNOWN = "unknown"
 
@@ -867,12 +871,20 @@ def _weather(
 # --- batteries ------------------------------------------------------------------------------
 
 
+def _container_detail(device: Device) -> str:
+    """A container's versions are image digests; the image and tag say more."""
+    image = device.by_key(TK_CONTAINER_IMAGE)
+    if image is None or not image.available:
+        return "Neues Image verfügbar"
+    return f"Neues Image für {image.state.rsplit('/', 1)[-1]}"
+
+
 def _updates(devices: List[Device], settings: Settings, out: List[Dict[str, Any]]) -> int:
     """U1: one message per pending update. Returns the number of update entities checked.
 
     A version skipped in Home Assistant is off there and so not reported here either.
-    Firmware gets its own kind: many devices of one type often get theirs together and
-    would bury an update of Home Assistant in the same group.
+    Firmware and containers get their own kinds: many of them often get theirs together
+    and would bury an update of Home Assistant in the same group.
     """
     checked = 0
     for device in devices:
@@ -884,8 +896,14 @@ def _updates(devices: List[Device], settings: Settings, out: List[Dict[str, Any]
             checked += 1
             if entity.state != "on":
                 continue
-            firmware = entity.device_class == "firmware"
-            if entity.installed_version and entity.latest_version:
+            kind, group, unit = "update", "Updates", "verfügbar"
+            if entity.device_class == "firmware":
+                kind, group, unit = "firmware_update", "Firmware-Updates", "Geräte"
+            elif (entity.latest_version or "").startswith(IMAGE_DIGEST):
+                kind, group, unit = "container_update", "Container-Updates", "Container"
+            if kind == "container_update":
+                detail = _container_detail(device)
+            elif entity.installed_version and entity.latest_version:
                 detail = f"{entity.installed_version} → {entity.latest_version}"
             else:
                 detail = entity.latest_version or "Update verfügbar"
@@ -895,11 +913,11 @@ def _updates(devices: List[Device], settings: Settings, out: List[Dict[str, Any]
                     f"update:{entity.entity_id}",
                     UPDATES,
                     MAINTENANCE,
-                    "firmware_update" if firmware else "update",
+                    kind,
                     device.name,
                     f"{detail} · {area}" if area else detail,
-                    group="Firmware-Updates" if firmware else "Updates",
-                    unit="Geräte" if firmware else "verfügbar",
+                    group=group,
+                    unit=unit,
                     device=device,
                     entity=entity,
                     area=area or "",
@@ -1134,8 +1152,8 @@ def analyse(
         skip=nas_parts,
         known_offline=known_offline,
     )
-    # Updates after the maintenance of the detectors, Home Assistant's own before firmware.
-    order = {"update": 1, "firmware_update": 2}
+    # Updates after the maintenance of the detectors; containers and firmware last.
+    order = {"update": 1, "container_update": 2, "firmware_update": 3}
     messages.sort(
         key=lambda m: (
             -_RANK[m["level"]],
