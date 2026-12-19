@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-19
+
+### Changed
+
+- Updates of Docker containers (Home Assistant's Portainer integration) have their own group and
+  show the image and its tag ("Neues Image für influxdb:2") instead of image digests.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

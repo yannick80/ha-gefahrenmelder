@@ -349,6 +349,30 @@ def test_updates_are_listed_after_the_maintenance():
     assert tile(result, "updates")["state"] == "info"
 
 
+def test_container_updates_show_the_image_instead_of_digests():
+    def container(name, image):
+        device = upd(name, name, area="Büro", old="sha256:93e3e123c925", new="sha256:31744e294887")
+        if image:
+            device.entities.append(ent(f"sensor.{name}_image", image, "portainer", tk="image"))
+        return device
+
+    devices = [
+        upd("t1", "Thermostat", dc="firmware"),
+        container("dashcast", "ghcr.io/someone/dashcast:latest"),
+        container("influxdb", "influxdb:2"),
+        container("plain", None),
+        upd("core", "Home Assistant Core"),
+    ]
+    result = analyse(devices, NOW, settings())
+    assert kinds(result) == ["update"] + ["container_update"] * 3 + ["firmware_update"]
+    assert [m["detail"] for m in result.messages[1:4]] == [
+        "Neues Image für dashcast:latest · Büro",
+        "Neues Image für influxdb:2 · Büro",
+        "Neues Image verfügbar · Büro",
+    ]
+    assert result.messages[1]["group"] == "Container-Updates"
+
+
 def test_updates_tile_without_pending_updates_and_exclusion():
     quiet = analyse([upd("core", "Core", state="off")], NOW, settings())
     assert quiet.status == OK
