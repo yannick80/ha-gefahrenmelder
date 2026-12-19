@@ -29,7 +29,18 @@ BATTERIES = "batterien"
 CONNECTIVITY = "erreichbarkeit"
 DEVICES = "geraete"
 WEATHER = "wetter"
-CATEGORIES = [SMOKE, WATER, TEMPERATURE, HOME_BATTERY, BATTERIES, CONNECTIVITY, DEVICES, WEATHER]
+UPDATES = "updates"
+CATEGORIES = [
+    SMOKE,
+    WATER,
+    TEMPERATURE,
+    HOME_BATTERY,
+    BATTERIES,
+    CONNECTIVITY,
+    DEVICES,
+    WEATHER,
+    UPDATES,
+]
 
 # Official warnings (NINA): the warning, its headline and severity share the unique ID prefix.
 TK_WARNING = "warning"
@@ -91,6 +102,9 @@ class Entity:
     area: Optional[str] = None
     name: Optional[str] = None
     unique_id: Optional[str] = None
+    # Update entities only
+    installed_version: Optional[str] = None
+    latest_version: Optional[str] = None
 
     @property
     def domain(self) -> str:
@@ -853,6 +867,47 @@ def _weather(
 # --- batteries ------------------------------------------------------------------------------
 
 
+def _updates(devices: List[Device], settings: Settings, out: List[Dict[str, Any]]) -> int:
+    """U1: one message per pending update. Returns the number of update entities checked.
+
+    A version skipped in Home Assistant is off there and so not reported here either.
+    Firmware gets its own kind: many devices of one type often get theirs together and
+    would bury an update of Home Assistant in the same group.
+    """
+    checked = 0
+    for device in devices:
+        if device.id in settings.excluded_devices:
+            continue
+        for entity in device.entities:
+            if entity.domain != "update":
+                continue
+            checked += 1
+            if entity.state != "on":
+                continue
+            firmware = entity.device_class == "firmware"
+            if entity.installed_version and entity.latest_version:
+                detail = f"{entity.installed_version} → {entity.latest_version}"
+            else:
+                detail = entity.latest_version or "Update verfügbar"
+            area = entity.area or device.area
+            out.append(
+                _message(
+                    f"update:{entity.entity_id}",
+                    UPDATES,
+                    MAINTENANCE,
+                    "firmware_update" if firmware else "update",
+                    device.name,
+                    f"{detail} · {area}" if area else detail,
+                    group="Firmware-Updates" if firmware else "Updates",
+                    unit="Geräte" if firmware else "verfügbar",
+                    device=device,
+                    entity=entity,
+                    area=area or "",
+                )
+            )
+    return checked
+
+
 def _batteries(devices: List[Device], settings: Settings, out: List[Dict[str, Any]]) -> int:
     """B1: one message per device whose battery is low. Returns the number of devices checked."""
     checked = 0
@@ -1064,6 +1119,7 @@ def analyse(
     weather = _weather(devices, rooms, messages)
     temps = _home_battery(entities, settings, messages)
     battery_devices = _batteries(devices, settings, messages)
+    update_entities = _updates(devices, settings, messages)
     home_battery_devices = {
         d.id for d in devices for e in d.entities if e.entity_id in settings.home_battery_entities
     }
@@ -1078,7 +1134,16 @@ def analyse(
         skip=nas_parts,
         known_offline=known_offline,
     )
-    messages.sort(key=lambda m: (-_RANK[m["level"]], m["due"] or "", m["title"]))
+    # Updates after the maintenance of the detectors, Home Assistant's own before firmware.
+    order = {"update": 1, "firmware_update": 2}
+    messages.sort(
+        key=lambda m: (
+            -_RANK[m["level"]],
+            order.get(m["kind"], 0),
+            m["due"] or "",
+            m["title"],
+        )
+    )
 
     def hazard_tile(category: str, label: str, icon: str) -> Dict[str, Any]:
         total = _physical_count(devices, detectors[category])
@@ -1182,6 +1247,19 @@ def analyse(
                 (open_text if windows else "alle Fenster zu")
                 if headlines
                 else (open_text if windows else "Fenster zu"),
+            )
+        )
+
+    if update_entities:
+        pending = [m for m in messages if m["category"] == UPDATES]
+        categories.append(
+            _tile(
+                UPDATES,
+                "Updates",
+                "mdi:package-up",
+                messages,
+                f"{len(pending)} verfügbar" if pending else "alles aktuell",
+                pending[0]["title"] if len(pending) == 1 else f"{update_entities} überwacht",
             )
         )
 

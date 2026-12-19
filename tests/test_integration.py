@@ -363,3 +363,34 @@ async def test_offline_device_survives_a_restart(
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert [e.data["kind"] for e in messages] == ["offline"]
+
+
+async def test_updates_are_shown_without_events_or_to_do_items(hass: HomeAssistant) -> None:
+    source = MockConfigEntry(domain="shelly")
+    source.add_to_hass(hass)
+    registered = er.async_get(hass).async_get_or_create(
+        "update", "shelly", "u1", config_entry=source
+    )
+    attrs = {"friendly_name": "Plug", "installed_version": "1.0", "latest_version": "1.1"}
+    hass.states.async_set(registered.entity_id, "off", attrs)
+    entry = await setup(hass)
+    messages = async_capture_events(hass, EVENT_MESSAGE)
+    resolved = async_capture_events(hass, EVENT_RESOLVED)
+    updates_id = entity_id(hass, "sensor", "updates")
+    assert hass.states.get(updates_id).attributes["value"] == "alles aktuell"
+
+    hass.states.async_set(registered.entity_id, "on", attrs)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(updates_id).state == "info"
+    (message,) = hass.states.get(entity_id(hass, "sensor", "status")).attributes["messages"]
+    assert (message["title"], message["detail"]) == ("Plug", "1.0 → 1.1")
+    assert hass.states.get(entity_id(hass, "todo", "maintenance")).state == "0"
+
+    hass.states.async_set(registered.entity_id, "off", attrs)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(updates_id).state == "ok"
+    assert entry.runtime_data.data.history == []
+    assert messages == []
+    assert resolved == []

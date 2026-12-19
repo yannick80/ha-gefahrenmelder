@@ -23,9 +23,10 @@ docs/
   preview.html     the real card with mocked ha-card/ha-icon; ?data=live reads docs/live.json
 tests/
   test_analysis.py    rules without Home Assistant (detectors, batteries, reachability, temperatures,
-                      device faults, humidity, warnings and windows, NAS)
+                      device faults, humidity, warnings and windows, NAS, updates)
   test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list,
-                      room temperatures, entry migration, humidity streak
+                      room temperatures, entry migration, humidity streak,
+                      outage over a restart, updates
   card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019,
                       compact layout (chips) and layout: tiles
 ```

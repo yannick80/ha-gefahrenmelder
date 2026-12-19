@@ -321,6 +321,45 @@ def test_partly_available_device_is_online():
     assert analyse([dev], NOW, settings(monitored_platforms={"zha"})).messages == []
 
 
+# --- updates ---------------------------------------------------------------------------------
+
+
+def upd(dev_id, name, state="on", area=None, dc=None, old="1.0", new="1.1"):
+    entity = ent(f"update.{dev_id}", state, "shelly", dc)
+    entity.installed_version, entity.latest_version = old, new
+    return Device(dev_id, name, area, [entity])
+
+
+def test_updates_are_listed_after_the_maintenance():
+    devices = [
+        upd("t1", "Thermostat Bad", area="Bad", dc="firmware"),
+        upd("core", "Home Assistant Core"),
+        upd("hacs", "Karte", state="off"),
+        upd("gone", "Display", state="unavailable", dc="firmware"),
+        detector(last_smoke_test_timestamp="unknown"),
+    ]
+    result = analyse(devices, NOW, settings())
+    assert kinds(result) == ["smoke_test", "update", "firmware_update"]
+    assert result.status == MAINTENANCE
+    core, thermostat = result.messages[1:]
+    assert (core["title"], core["detail"], core["area"]) == ("Home Assistant Core", "1.0 → 1.1", "")
+    assert thermostat["detail"] == "1.0 → 1.1 · Bad"
+    assert tile(result, "updates")["value"] == "2 verfügbar"
+    assert tile(result, "updates")["detail"] == "4 überwacht"
+    assert tile(result, "updates")["state"] == "info"
+
+
+def test_updates_tile_without_pending_updates_and_exclusion():
+    quiet = analyse([upd("core", "Core", state="off")], NOW, settings())
+    assert quiet.status == OK
+    assert tile(quiet, "updates")["value"] == "alles aktuell"
+    excluded = analyse([upd("core", "Core")], NOW, settings(excluded_devices={"core"}))
+    assert excluded.messages == []
+    assert "updates" not in [t["key"] for t in excluded.categories]
+    unknown = analyse([upd("core", "Core", old=None, new=None)], NOW, settings())
+    assert unknown.messages[0]["detail"] == "Update verfügbar"
+
+
 # --- order and counts -------------------------------------------------------------------------
 
 
