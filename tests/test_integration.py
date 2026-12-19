@@ -14,7 +14,7 @@ from freezegun.api import FrozenDateTimeFactory
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
 from homeassistant.components.todo import DOMAIN as TODO_DOMAIN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -308,3 +308,58 @@ def test_humid_streak_counts_trailing_hours() -> None:
     assert humid_streak(rows, 74, now) == 0
     old = [{"start": now - timedelta(hours=6), "mean": 90}]
     assert humid_streak(old, 70, now) == 0
+
+
+async def test_offline_device_survives_a_restart(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_storage: dict
+) -> None:
+    freezer.move_to("2026-12-19T20:12:00+00:00")
+    source = MockConfigEntry(domain="shelly")
+    source.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("shelly", "d1")}, name="Display"
+    )
+    registered = er.async_get(hass).async_get_or_create(
+        "switch", "shelly", "d1", config_entry=source, device_id=device.id
+    )
+    entry = MockConfigEntry(domain=DOMAIN, options={**DEFAULTS, "monitored_platforms": ["shelly"]})
+    entry.add_to_hass(hass)
+    store_key = f"{DOMAIN}.{entry.entry_id}"
+    since = "2026-12-19T11:20:28+00:00"
+    hass_storage[store_key] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": store_key,
+        "data": {"acknowledged": [], "history": [], "offline": {device.id: since}},
+    }
+    messages = async_capture_events(hass, EVENT_MESSAGE)
+    resolved = async_capture_events(hass, EVENT_RESOLVED)
+
+    # While Home Assistant starts, the device has no states yet.
+    hass.set_state(CoreState.not_running)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    status_id = entity_id(hass, "sensor", "status")
+    assert hass.states.get(status_id).attributes["messages"] == []
+
+    # Then its restored states appear, "changed" just now: shown at once, not reported again.
+    hass.set_state(CoreState.running)
+    hass.states.async_set(registered.entity_id, "unavailable")
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    (message,) = hass.states.get(status_id).attributes["messages"]
+    assert message["kind"] == "offline"
+    assert message["since"] == since
+    assert messages == []
+
+    # Back online: resolved. The next outage waits for the delay and is reported.
+    hass.states.async_set(registered.entity_id, "on")
+    await entry.runtime_data.async_refresh()
+    assert [e.data["kind"] for e in resolved] == ["offline"]
+    hass.states.async_set(registered.entity_id, "unavailable")
+    await entry.runtime_data.async_refresh()
+    assert messages == []
+    freezer.tick(16 * 60)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["kind"] for e in messages] == ["offline"]

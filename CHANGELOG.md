@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-19
+
+### Fixed
+
+- A device already reported as offline no longer vanishes for the offline delay (15 minutes) after
+  a restart of Home Assistant. The outage keeps its real start time and is not reported a second
+  time.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

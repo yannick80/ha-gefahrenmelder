@@ -281,6 +281,25 @@ def test_offline_when_all_entities_unavailable_only_for_monitored_integrations()
     assert tile(tv, "erreichbarkeit")["detail"] == "0 Geräte"
 
 
+def test_known_outage_is_reported_at_once_after_a_restart():
+    def thermo(state, changed):
+        return Device(
+            "z", "Thermometer", "Keller", [ent("sensor.z_t", state, "zha", changed=changed)]
+        )
+
+    opts = settings(monitored_platforms={"zha"}, offline_minutes=15)
+    restarted = NOW - timedelta(minutes=2)
+    since = NOW - timedelta(hours=9)
+    assert analyse([thermo("unavailable", restarted)], NOW, opts).messages == []
+    (message,) = analyse(
+        [thermo("unavailable", restarted)], NOW, opts, known_offline={"z": since}
+    ).messages
+    assert message["kind"] == "offline"
+    assert message["since"] == since.isoformat()
+    back = analyse([thermo("21", restarted)], NOW, opts, known_offline={"z": since})
+    assert back.messages == []
+
+
 def test_detectors_are_always_monitored():
     dev = detector(smoke="unavailable")
     dev.entities.append(ent("binary_sensor.d1_conn", "off", dc="connectivity", tk="unreach"))

@@ -925,12 +925,16 @@ def _reachability(
     out: List[Dict[str, Any]],
     always: Optional[Set[str]] = None,
     skip: Optional[Set[str]] = None,
+    known_offline: Optional[Dict[str, datetime]] = None,
 ) -> Tuple[int, int]:
     """E1. Returns (monitored, offline).
 
     ``always``: devices checked whatever their integration (a NAS); ``skip``: devices that
-    go offline together with another one (its disks and volumes).
+    go offline together with another one (its disks and volumes). ``known_offline``: since
+    when devices already reported have been away; a restart of Home Assistant resets
+    ``last_changed``, which would start the delay again.
     """
+    known_offline = known_offline or {}
     always = always or set()
     skip = skip or set()
     monitored = offline = 0
@@ -948,6 +952,9 @@ def _reachability(
             continue
         monitored += 1
         down, since = _offline_since(device)
+        if device.id in known_offline:
+            known = known_offline[device.id]
+            since = min(since, known) if since else known
         if not down or (since is not None and now - since < limit):
             continue
         offline += 1
@@ -1037,8 +1044,12 @@ def analyse(
     rooms: Optional[List[Room]] = None,
     history: Optional[Dict[str, List[Tuple[datetime, float]]]] = None,
     active: Optional[Set[str]] = None,
+    known_offline: Optional[Dict[str, datetime]] = None,
 ) -> Result:
-    """``active``: keys of the messages open before this run (for hysteresis)."""
+    """``active``: keys of the messages open before this run (for hysteresis).
+
+    ``known_offline``: devices already reported offline (id → since), kept over restarts.
+    """
     messages: List[Dict[str, Any]] = []
     entities = {e.entity_id: e for d in devices for e in d.entities}
     rooms = rooms or []
@@ -1065,6 +1076,7 @@ def analyse(
         messages,
         always=nas_mains,
         skip=nas_parts,
+        known_offline=known_offline,
     )
     messages.sort(key=lambda m: (-_RANK[m["level"]], m["due"] or "", m["title"]))
 
