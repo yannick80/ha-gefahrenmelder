@@ -30,6 +30,7 @@ from .analysis import (
     BATTERIES,
     MAINTENANCE,
     UPCOMING,
+    UPDATES,
     Device,
     Entity,
     Result,
@@ -83,6 +84,8 @@ type GefahrenmelderConfigEntry = ConfigEntry[GefahrenmelderCoordinator]
 
 def is_task(message: dict[str, Any]) -> bool:
     """Messages that belong on the maintenance to-do list."""
+    if message["category"] == UPDATES:
+        return False  # Home Assistant has its own list and automation triggers for updates
     return message["level"] in (MAINTENANCE, UPCOMING) or message["category"] == BATTERIES
 
 
@@ -200,7 +203,7 @@ def build_devices(hass: HomeAssistant, extra_entities: list[str]) -> list[Device
     """Snapshot of all enabled devices with their enabled entities and current states.
 
     Entities without a device become a device of their own when they are hazard
-    detectors or listed in ``extra_entities`` (home battery temperatures).
+    detectors, updates or listed in ``extra_entities`` (home battery temperatures).
     """
     ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
@@ -230,6 +233,8 @@ def build_devices(hass: HomeAssistant, extra_entities: list[str]) -> list[Device
             area=area(entry.area_id),
             name=state.attributes.get("friendly_name"),
             unique_id=entry.unique_id,
+            installed_version=state.attributes.get("installed_version"),
+            latest_version=state.attributes.get("latest_version"),
         )
         if entry.device_id:
             device = devices.get(entry.device_id)
@@ -241,9 +246,13 @@ def build_devices(hass: HomeAssistant, extra_entities: list[str]) -> list[Device
                     dev.id, dev.name_by_user or dev.name or dev.id, area(dev.area_id)
                 )
             device.entities.append(entity)
-        elif entity.entity_id in extra_entities or (
-            entity.domain == "binary_sensor"
-            and entity.device_class in ("smoke", "gas", "carbon_monoxide", "moisture")
+        elif (
+            entity.entity_id in extra_entities
+            or entity.domain == "update"
+            or (
+                entity.domain == "binary_sensor"
+                and entity.device_class in ("smoke", "gas", "carbon_monoxide", "moisture")
+            )
         ):
             name = state.attributes.get("friendly_name") or entity.entity_id
             devices[f"entity:{entity.entity_id}"] = Device(
@@ -432,13 +441,15 @@ class GefahrenmelderCoordinator(DataUpdateCoordinator[GefahrenmelderData]):
                 # Report new messages and messages that got worse (e.g. upcoming → due).
                 if (
                     message["level"] != UPCOMING
+                    # Update entities drop out at every restart and would be reported again.
+                    and message["category"] != UPDATES
                     and (old is None or old["level"] != message["level"])
                     # Reported before the restart; its states came back only now.
                     and not (message["kind"] == "offline" and message["device_id"] in self._offline)
                 ):
                     self.hass.bus.async_fire(EVENT_MESSAGE, message)
             for key, message in self._known.items():
-                if key in current:
+                if key in current or message["category"] == UPDATES:
                     continue
                 self.hass.bus.async_fire(EVENT_RESOLVED, message)
                 if is_task(message):

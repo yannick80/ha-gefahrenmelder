@@ -143,6 +143,7 @@ test("when: durations, overdue, dates and months", () => {
   assert.equal(when({ level: "warnung", since: ago(60 * 72) }, NOW), "3 Tage");
   assert.equal(when({ level: "wartung", due: "2026-11-29" }, NOW), "überfällig");
   assert.equal(when({ level: "wartung" }, NOW), "fällig");
+  assert.equal(when({ level: "wartung", category: "updates" }, NOW), "");
   assert.equal(when({ level: "demnaechst", due: "2027-06-01" }, NOW), "01.06.2027");
   assert.equal(when({ level: "demnaechst", due: "2028-01-22", due_format: "month" }, NOW), "01/2028");
 });

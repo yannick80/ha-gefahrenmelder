@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+### Added
+
+- New category "Updates": every pending update known to Home Assistant (Home Assistant itself,
+  apps, HACS, device firmware) with the installed and the new version. Firmware is grouped on its
+  own. Updates are hints under "Wartung"; they fire no events and are not on the to-do list.
+
 ## [0.5.1] - 2026-12-19
 
 ### Fixed

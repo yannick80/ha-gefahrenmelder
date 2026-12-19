@@ -4,7 +4,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.4.0, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.6.0, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
@@ -23,6 +23,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 - **Device faults**: every `problem` sensor (heat pump, appliances, air conditioners …) on its own tile. Faults of detectors (e.g. a leak sensor's cable unplugged) count for their detector's category. Noisy devices (e.g. a coffee machine's "empty the grounds") go into *Exclude devices*.
 - **NAS** ([UGREEN NAS](https://github.com/Tom-Bom-badil/home-assistant_ugreen-nas) integration): too-hot hard disks, SSDs and CPU, disks, pools or volumes that are not *Normal*, a fan fault and the NAS's own temperature and system warnings, all on the *Geräte* tile. A temperature warning clears only 3 K below its threshold. The NAS counts once for reachability, not each of its disks.
 - **Official warnings and open windows**: a warning from NINA (moderate or worse) while windows are open is a warning on the *Wetter* tile, with the rooms.
+- **Updates**: every pending update Home Assistant knows about (Home Assistant itself, apps, HACS, device firmware) with the installed and the new version, as a hint under *Wartung*. Skipped versions are left out; devices under *Exclude devices* too.
 - **Home battery temperature** with warning and alarm thresholds.
 - **Low batteries** of all devices, as a percentage or a low flag. Phones, speakers and the charge of a home battery are ignored by default.
 - **Unreachable devices.** Detectors, cameras, sirens and alarm panels are always checked; other devices only for the integrations you pick, because TVs and consoles are "unavailable" all the time. A device is reported after 15 minutes (configurable).
@@ -50,7 +51,7 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Unreachable after | 15 min | |
 | Check reachability for | deCONZ, ESPHome, HCU, Homematic IP, Matter, Shelly, ZHA, Z-Wave | Integrations whose devices are reported when unreachable. |
 | Ignore batteries of | AlphaESS, Mobile app, Sonos | |
-| Exclude devices | – | Never reported for batteries, reachability or device faults. |
+| Exclude devices | – | Never reported for batteries, reachability, device faults or updates. |
 | Home battery temperature sensors | suggested | |
 | Home battery warning / alarm from | 45 °C / 55 °C | |
 | Temperature rise from / within / counted from | 3 K / 10 min / 28 °C | |
@@ -67,13 +68,13 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Entity | State | Content |
 |---|---|---|
 | `sensor.gefahrenmelder_status` | `ok`, `wartung`, `warnung`, `alarm` | Attributes `messages` (all messages), `categories` (the tiles), counts per level, `history` (done work). |
-| One sensor per category (smoke, water, temperature, home battery, batteries, reachability, devices, weather) | `ok`, `info`, `warnung`, `alarm` | `value`, `detail`, `count` as on the tile. |
+| One sensor per category (smoke, water, temperature, home battery, batteries, reachability, devices, weather, updates) | `ok`, `info`, `warnung`, `alarm` | `value`, `detail`, `count` as on the tile. |
 | `todo.gefahrenmelder_wartung` | open items | Due and upcoming maintenance and low batteries. Ticks itself off when the work is done (e.g. the test button was pressed). |
 | `button.gefahrenmelder_quittieren` | | Acknowledges the current alarms. |
 
 Entity IDs follow the language of your Home Assistant; the IDs above are those of a German installation.
 
-A message has `key`, `category`, `level` (`alarm`, `warnung`, `wartung`, `demnaechst`), `kind` (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `replace`, `smoke_test`, `comm_test`, `fault`, `overheated`, `dirt`, `fire`, `temp_rise`, `heat`, `frost`, `humid`, `water_fault`, `device_fault`, `storm`, `home_battery`, `battery`, `offline`), `title`, `detail`, `area`, `device`, `entity_id`, `since`, `due`.
+A message has `key`, `category`, `level` (`alarm`, `warnung`, `wartung`, `demnaechst`), `kind` (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `replace`, `smoke_test`, `comm_test`, `fault`, `overheated`, `dirt`, `fire`, `temp_rise`, `heat`, `frost`, `humid`, `water_fault`, `device_fault`, `storm`, `home_battery`, `battery`, `offline`, `update`, `firmware_update`), `title`, `detail`, `area`, `device`, `entity_id`, `since`, `due`.
 
 ## Events for your automations
 
@@ -83,7 +84,7 @@ A message has `key`, `category`, `level` (`alarm`, `warnung`, `wartung`, `demnae
 | `gefahrenmelder_erledigt` | a message is gone | the message |
 | `gefahrenmelder_quittiert` | alarms were acknowledged | `keys` |
 
-Upcoming work never fires `gefahrenmelder_meldung`. Events fire only for changes, not at every restart.
+Upcoming work never fires `gefahrenmelder_meldung`, and updates fire no events at all: use Home Assistant's own `update` entities for that. Events fire only for changes, not at every restart.
 
 ## Example automations
 
