@@ -4,7 +4,7 @@
 // Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
 // Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
 
-const VERSION = "0.6.1";
+const VERSION = "0.7.0";
 const DOMAIN = "gefahrenmelder";
 
 const SECTIONS = [
@@ -155,6 +155,36 @@ function splitTiles(tiles, layout) {
   return { big: big, chips: chips };
 }
 
+// The small layout: badge text, the most urgent hint, one icon per area concerned
+const MINI_LEVELS = ["alarm", "warnung", "wartung"];
+const MINI_ICONS = 6;
+
+function miniModel(data) {
+  const rows = [];
+  const areas = [];
+  MINI_LEVELS.forEach((level) => {
+    data.sections.filter((s) => s.level === level).forEach((s) => {
+      s.rows.forEach((r) => {
+        rows.push(r);
+        (r.type === "single" ? [r.message] : r.messages).forEach((m) => {
+          if (areas.some((a) => a.key === m.category)) return;
+          const tile = data.tiles.filter((t) => t.key === m.category)[0];
+          areas.push({ key: m.category, level: level, icon: (tile && tile.icon) || "mdi:shield" });
+        });
+      });
+    });
+  });
+  let line;
+  if (rows.length) {
+    const first = rows[0];
+    line = first.type === "single" ? first.message.title
+      : (first.messages[0].group || first.messages[0].title) + " (" + first.messages.length + ")";
+  } else {
+    line = data.tiles.length ? data.tiles.length + " Bereiche überwacht" : "Keine akuten Hinweise";
+  }
+  return { cls: data.badge.cls, title: data.badge.text, line: line, icons: areas.slice(0, MINI_ICONS), more: Math.max(0, rows.length - 1) };
+}
+
 function groupWhen(row, now) {
   const labels = row.messages.map((m) => when(m, now)).filter((x) => x);
   if (labels.indexOf("überfällig") >= 0) return "überfällig";
@@ -229,7 +259,24 @@ const STYLE = `
   .allok { display: flex; align-items: center; color: var(--secondary-text-color); font-size: 14px; margin-top: 14px; }
   .allok ha-icon { color: var(--gm-ok); margin-right: 10px; }
   .hint { color: var(--secondary-text-color); }
+  ha-card.mini { box-sizing: border-box; height: 100%; padding: 10px 14px; display: flex; flex-direction: column;
+    justify-content: center; overflow: hidden; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .mhead { display: flex; align-items: center; }
+  .mhead ha-icon { --mdc-icon-size: 26px; flex: none; margin-right: 8px; color: var(--gm-ok); }
+  .mtitle { min-width: 0; font-size: 18px; font-weight: 500; }
+  .mtitle, .mline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mline { font-size: 13px; color: var(--secondary-text-color); margin-top: 4px; }
+  .mfoot { display: flex; align-items: center; margin-top: 6px; }
+  .mfoot ha-icon { --mdc-icon-size: 18px; flex: none; margin-right: 7px; color: var(--gm-info); }
+  .mfoot ha-icon.alarm { color: var(--gm-err); }
+  .mfoot ha-icon.warnung { color: var(--gm-warn); }
+  .more { margin-left: auto; font-size: 12px; color: var(--secondary-text-color); white-space: nowrap; }
+  .mini.warn .mhead ha-icon, .mini.warn .mtitle { color: var(--gm-warn); }
+  ha-card.mini.err { background: var(--gm-err); color: #fff; }
+  .mini.err .mhead ha-icon, .mini.err .mline, .mini.err .more, .mini.err .mfoot ha-icon { color: #fff; }
 `;
+// The small layout fills the grid cell it is given
+const MINI_HOST = ":host { display: block; height: 100%; }";
 
 class GefahrenmelderCard extends HTMLElement {
   static getStubConfig() {
@@ -249,8 +296,11 @@ class GefahrenmelderCard extends HTMLElement {
     if (config === null || config === undefined) config = {};
     if (typeof config !== "object") throw new Error("Invalid configuration");
     if (config.entity !== undefined && typeof config.entity !== "string") throw new Error("'entity' must be a string");
-    if (config.layout !== undefined && config.layout !== "compact" && config.layout !== "tiles") {
-      throw new Error("'layout' must be compact or tiles");
+    if (config.layout !== undefined && ["compact", "tiles", "mini"].indexOf(config.layout) < 0) {
+      throw new Error("'layout' must be compact, tiles or mini");
+    }
+    if (config.navigation_path !== undefined && typeof config.navigation_path !== "string") {
+      throw new Error("'navigation_path' must be a string");
     }
     this._config = Object.assign({}, config);
     this._signature = "";
@@ -266,11 +316,17 @@ class GefahrenmelderCard extends HTMLElement {
     return this._hass;
   }
 
+  _mini() {
+    return !!this._config && this._config.layout === "mini";
+  }
+
   getCardSize() {
-    return 4 + (this._rowCount || 0);
+    return this._mini() ? 2 : 4 + (this._rowCount || 0);
   }
 
   getGridOptions() {
+    // mini: as big as two tiles side by side
+    if (this._mini()) return { columns: 6, rows: 2, min_columns: 3, min_rows: 2 };
     return { columns: 12, min_columns: 6, rows: "auto" };
   }
 
@@ -331,7 +387,7 @@ class GefahrenmelderCard extends HTMLElement {
     const root = this.shadowRoot;
     while (root.firstChild) root.removeChild(root.firstChild);
     const style = el("style");
-    style.textContent = STYLE;
+    style.textContent = this._mini() ? STYLE + MINI_HOST : STYLE;
     root.appendChild(style);
     const card = el("ha-card", this._narrow ? "narrow" : "");
     card.style.setProperty("--gm-ok", "var(--success-color, #43a047)");
@@ -357,7 +413,42 @@ class GefahrenmelderCard extends HTMLElement {
     this._hass.callService("button", "press", { entity_id: button });
   }
 
+  _navigate(path) {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  _renderMini(data) {
+    const mini = miniModel(data);
+    const card = this._shell();
+    card.className = "mini " + mini.cls;
+    const head = el("div", "mhead");
+    head.appendChild(icon(mini.cls === "ok" ? "mdi:shield-check" : "mdi:shield-alert"));
+    head.appendChild(el("span", "mtitle", mini.title));
+    card.appendChild(head);
+    card.appendChild(el("div", "mline", mini.line));
+    if (mini.icons.length) {
+      const foot = el("div", "mfoot");
+      mini.icons.forEach((a) => {
+        const i = icon(a.icon);
+        i.className = a.level;
+        foot.appendChild(i);
+      });
+      if (mini.more) foot.appendChild(el("span", "more", "+" + mini.more));
+      card.appendChild(foot);
+    }
+    card.addEventListener("click", () => {
+      if (this._config.navigation_path) this._navigate(this._config.navigation_path);
+      else this._moreInfo(statusEntity(this._hass, this._config));
+    });
+    this._rowCount = 0;
+  }
+
   _render(data) {
+    if (this._mini()) {
+      this._renderMini(data);
+      return;
+    }
     const card = this._shell();
     const head = el("div", "head");
     head.appendChild(icon(data.badge.cls === "err" ? "mdi:shield-alert" : "mdi:shield-home"));
@@ -487,6 +578,7 @@ if (typeof module !== "undefined" && module && module.exports) {
     GefahrenmelderCard: GefahrenmelderCard,
     VERSION: VERSION,
     duration: duration,
+    miniModel: miniModel,
     model: model,
     places: places,
     rowsFor: rowsFor,

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
+### Added
+
+- Card: `layout: mini`, a small status card as big as two tiles side by side. It shows *Alles ok*,
+  the number of hints or *ALARM*, the most urgent hint and one icon per area concerned; a tap
+  opens the status sensor or the page set in `navigation_path`.
+
 ## [0.6.1] - 2026-12-19
 
 ### Changed
