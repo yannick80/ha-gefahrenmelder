@@ -10,6 +10,7 @@
           "test_interval_months": "Prüfintervall Funktionstest",
           "test_lead_days": "Erinnerung vor dem Test",
           "battery_threshold": "Batterie schwach unter",
+          "supply_threshold": "Verbrauchsmaterial knapp unter",
           "offline_minutes": "Nicht erreichbar nach",
           "monitored_platforms": "Erreichbarkeit überwachen für",
           "battery_excluded_platforms": "Batterien ignorieren von",
@@ -52,7 +53,8 @@
           "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht.",
           "nas_hdd_warning": "Für ein UGREEN-NAS (Integration „UGREEN NAS“). Die meisten Festplatten sind bis 60 °C ausgelegt. Eine Warnung endet erst 3 K darunter.",
           "nas_ssd_warning": "M.2- und SATA-SSDs, meist bis 70–80 °C ausgelegt.",
-          "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst."
+          "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst.",
+          "supply_threshold": "Tinte und Toner von Druckern."
         }
       }
     },
@@ -70,6 +72,7 @@
           "test_interval_months": "Prüfintervall Funktionstest",
           "test_lead_days": "Erinnerung vor dem Test",
           "battery_threshold": "Batterie schwach unter",
+          "supply_threshold": "Verbrauchsmaterial knapp unter",
           "offline_minutes": "Nicht erreichbar nach",
           "monitored_platforms": "Erreichbarkeit überwachen für",
           "battery_excluded_platforms": "Batterien ignorieren von",
@@ -112,7 +115,8 @@
           "humidity_hours": "Stundenmittel in Folge. Duschen hält ein Bad nur wenige Stunden so feucht.",
           "nas_hdd_warning": "Für ein UGREEN-NAS (Integration „UGREEN NAS“). Die meisten Festplatten sind bis 60 °C ausgelegt. Eine Warnung endet erst 3 K darunter.",
           "nas_ssd_warning": "M.2- und SATA-SSDs, meist bis 70–80 °C ausgelegt.",
-          "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst."
+          "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst.",
+          "supply_threshold": "Tinte und Toner von Druckern."
         }
       }
     },
@@ -169,6 +173,15 @@
       },
       "batterien": {
         "name": "Batterien",
+        "state": {
+          "ok": "OK",
+          "info": "Hinweis",
+          "warnung": "Warnung",
+          "alarm": "Alarm"
+        }
+      },
+      "verbrauchsmaterial": {
+        "name": "Verbrauchsmaterial",
         "state": {
           "ok": "OK",
           "info": "Hinweis",

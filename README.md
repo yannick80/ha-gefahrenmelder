@@ -4,7 +4,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.8.0, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.9.0, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
@@ -26,6 +26,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 - **Updates**: every pending update Home Assistant knows about (Home Assistant itself, apps, HACS, device firmware) with the installed and the new version, as a hint under *Wartung*. Docker containers come from Home Assistant's [Portainer](https://www.home-assistant.io/integrations/portainer/) integration and show the image and tag; a new image is found for the tag in use, not for a newer tag. Skipped versions are left out; devices under *Exclude devices* too.
 - **Home battery temperature** with warning and alarm thresholds.
 - **Low batteries** of all devices, as a percentage or a low flag. A warning clears only 10 points above the threshold, because weak batteries report values that jump. Phones, speakers and the charge of a home battery are ignored by default.
+- **Consumables** (*Verbrauchsmaterial*): ink and toner of printers, found on their own from the [IPP](https://www.home-assistant.io/integrations/ipp/) integration's cartridge sensors and from sensors of other printer integrations named after ink, toner or cartridge. A cartridge below 15 % is a hint under *Wartung* and an item on the to-do list, not a warning: there is time to buy a new one. The hint clears 5 points higher and stays while the printer is switched off. The tile shows the lowest level.
 - **Unreachable devices.** Detectors, cameras, sirens and alarm panels are always checked; other devices only for the integrations you pick, because TVs and consoles are "unavailable" all the time. A device is reported after 15 minutes (configurable).
 - **A dashboard card**, shipped and loaded by the integration: no resource to add.
 
@@ -48,10 +49,11 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Function test interval | 12 months | |
 | Reminder before a test | 30 days | |
 | Battery low below | 20 % | |
+| Consumables low below | 15 % | Ink and toner of printers. |
 | Unreachable after | 15 min | |
 | Check reachability for | deCONZ, ESPHome, HCU, Homematic IP, Matter, Shelly, ZHA, Z-Wave | Integrations whose devices are reported when unreachable. |
 | Ignore batteries of | AlphaESS, Mobile app, Sonos | |
-| Exclude devices | – | Never reported for batteries, reachability, device faults or updates. |
+| Exclude devices | – | Never reported for batteries, consumables, reachability, device faults or updates. |
 | Home battery temperature sensors | suggested | |
 | Home battery warning / alarm from | 45 °C / 55 °C | |
 | Temperature rise from / within / counted from | 3 K / 10 min / 28 °C | |
@@ -68,7 +70,7 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Entity | State | Content |
 |---|---|---|
 | `sensor.gefahrenmelder_status` | `ok`, `wartung`, `warnung`, `alarm` | Attributes `messages` (all messages), `categories` (the tiles), counts per level, `history` (done work). |
-| One sensor per category (smoke, water, temperature, home battery, batteries, reachability, devices, weather, updates) | `ok`, `info`, `warnung`, `alarm` | `value`, `detail`, `count` as on the tile. |
+| One sensor per category (smoke, water, temperature, home battery, batteries, consumables, reachability, devices, weather, updates) | `ok`, `info`, `warnung`, `alarm` | `value`, `detail`, `count` as on the tile. |
 | `todo.gefahrenmelder_wartung` | open items | Due and upcoming maintenance and low batteries. Ticks itself off when the work is done (e.g. the test button was pressed). |
 | `button.gefahrenmelder_quittieren` | | Acknowledges the current alarms. |
 

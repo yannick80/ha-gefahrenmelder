@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
+### Added
+
+- Category *Verbrauchsmaterial* (consumables): ink and toner of printers, from the cartridge
+  sensors of the IPP integration and from sensors of other printer integrations named after ink,
+  toner or cartridge. A cartridge below 15 % (option *Consumables low below*) is a hint under
+  *Wartung* and an item on the to-do list. The tile shows the lowest level.
+
 ## [0.8.0] - 2026-12-22
 
 ### Changed
