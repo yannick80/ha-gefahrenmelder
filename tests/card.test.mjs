@@ -261,3 +261,73 @@ test("layout: tiles keeps every area as a tile", () => {
   assert.equal(root.querySelectorAll(".chip").length, 0);
   assert.throws(() => render([], { layout: "big" }));
 });
+
+test("mini: all ok shows the shield, the badge text and how many areas are watched", () => {
+  const { root, card } = render([msg("replace", "demnaechst", "Flur", { due: "2027-04-02" })], { layout: "mini" });
+  const box = root.querySelector("ha-card");
+  assert.equal(box.className, "mini ok");
+  assert.deepEqual(texts(root, ".mtitle"), ["Alles ok"]);
+  assert.deepEqual(texts(root, ".mline"), ["2 Bereiche überwacht"]);
+  assert.equal(root.querySelectorAll(".mfoot").length, 0);
+  assert.equal(root.querySelectorAll(".tile").length + root.querySelectorAll(".chip").length + root.querySelectorAll(".row").length, 0);
+  assert.equal(root.querySelector(".mhead").children[0].getAttribute("icon"), "mdi:shield-check");
+  assert.deepEqual({ ...card.getGridOptions() }, { columns: 6, rows: 2, min_columns: 3, min_rows: 2 });
+});
+
+test("mini: hints show the most urgent one, the areas concerned and how many more", () => {
+  const { root } = render([
+    msg("update", "wartung", "Core", { category: "updates" }),
+    msg("battery", "warnung", "Dimmer", { category: "batterien" }),
+    msg("offline", "warnung", "Kamera", { category: "batterien" }),
+    msg("smoke_test", "wartung", "Flur"), msg("smoke_test", "wartung", "Bad"), msg("smoke_test", "wartung", "Büro"),
+  ], { layout: "mini" });
+  assert.equal(root.querySelector("ha-card").className, "mini warn");
+  assert.deepEqual(texts(root, ".mtitle"), ["4 Hinweise"]);
+  assert.deepEqual(texts(root, ".mline"), ["Dimmer"]);
+  assert.deepEqual(texts(root, ".more"), ["+3"]);
+  // One icon per area with a hint, the more urgent level first; an area without a tile gets the neutral icon
+  const icons = root.querySelector(".mfoot").querySelectorAll("ha-icon");
+  assert.deepEqual(icons.map((i) => [i.getAttribute("icon"), i.className]),
+    [["mdi:battery", "warnung"], ["mdi:shield", "wartung"], ["mdi:smoke-detector", "wartung"]]);
+});
+
+test("mini: a group of the same kind is one line with its count", () => {
+  const { root } = render([msg("smoke_test", "wartung", "Flur", { group: "Funktionstest fällig" }),
+    msg("smoke_test", "wartung", "Bad"), msg("smoke_test", "wartung", "Büro")], { layout: "mini" });
+  assert.deepEqual(texts(root, ".mline"), ["Funktionstest fällig (3)"]);
+  assert.deepEqual(texts(root, ".more"), []);
+});
+
+test("mini: an alarm fills the card until it is acknowledged", () => {
+  const open = render([msg("smoke", "alarm", "Rauch: Küche"), msg("battery", "warnung", "Dimmer")], { layout: "mini" });
+  assert.equal(open.root.querySelector("ha-card").className, "mini err");
+  assert.deepEqual(texts(open.root, ".mtitle"), ["ALARM"]);
+  assert.deepEqual(texts(open.root, ".mline"), ["Rauch: Küche"]);
+  assert.equal(open.root.querySelector(".mhead").children[0].getAttribute("icon"), "mdi:shield-alert");
+  const acked = render([msg("smoke", "alarm", "Rauch: Küche", { acknowledged: true })], { layout: "mini" });
+  assert.equal(acked.root.querySelector("ha-card").className, "mini warn");
+});
+
+test("mini: a tap opens the status sensor, or the page given in navigation_path", () => {
+  const plain = render([], { layout: "mini" });
+  plain.root.querySelector("ha-card").click();
+  assert.equal(plain.card.dispatched[0].type, "hass-more-info");
+  assert.equal(plain.card.dispatched[0].detail.entityId, "sensor.gefahrenmelder_status");
+
+  const nav = render([], { layout: "mini", navigation_path: "/dashboard-test/sicherheit" });
+  const pushed = [];
+  const events = [];
+  nav.ctx.history = { pushState: (a, b, path) => pushed.push(path) };
+  nav.ctx.dispatchEvent = (ev) => events.push(ev.type);
+  nav.root.querySelector("ha-card").click();
+  assert.deepEqual(pushed, ["/dashboard-test/sicherheit"]);
+  assert.deepEqual(events, ["location-changed"]);
+  assert.equal(nav.card.dispatched.length, 0);
+  assert.throws(() => render([], { navigation_path: 5 }));
+});
+
+test("the other layouts keep their size and need no mini parts", () => {
+  const { root, card } = render([msg("battery", "warnung", "Dimmer", { category: "batterien" })]);
+  assert.equal(root.querySelectorAll(".mhead").length, 0);
+  assert.deepEqual({ ...card.getGridOptions() }, { columns: 12, min_columns: 6, rows: "auto" });
+});

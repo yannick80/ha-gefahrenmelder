@@ -28,7 +28,7 @@ tests/
                       room temperatures, entry migration, humidity streak,
                       outage over a restart, updates
   card.test.mjs       card model, badge, grouping, filter, acknowledge, escaping, ES2019,
-                      compact layout (chips) and layout: tiles
+                      compact layout (chips), layout: tiles and layout: mini
 ```
 
 ## Rules

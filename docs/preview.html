@@ -12,7 +12,7 @@
   body { margin: 0; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; display: flex; flex-wrap: wrap; align-items: flex-start; }
   .theme { flex: none; padding: 16px; }
   .theme h3 { margin: 0 4px 8px; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
-  .section { width: 500px; } .phone { width: 360px; }
+  .section { width: 500px; } .phone { width: 360px; } .mini { width: 216px; height: 120px; }
   .light { background: #f2f2f2; --card-background-color: #fff; --ha-card-border-color: #e0e0e0;
     --primary-text-color: #212121; --secondary-text-color: #727272; --primary-color: #03a9f4; }
   .dark { background: #111; --card-background-color: #1c1c1c; --ha-card-border-color: #2c2c2c;
@@ -112,6 +112,13 @@
       ] } },
   ];
 
+  // layout: mini in the size of two tiles side by side (6 columns x 2 rows of a section)
+  const pick = (i) => EXAMPLES[i].state;
+  const calm = { messages: pick(3).messages, categories: pick(2).categories };
+  [["light", "Mini · alles ok", calm], ["light", "Mini · Hinweise", pick(0)], ["dark", "Mini · ein Hinweis mehr", pick(2)],
+    ["dark", "Mini · Alarm", pick(1)]].forEach(([theme, caption, state]) =>
+    EXAMPLES.push({ theme, width: "mini", caption, state, config: { layout: "mini" } }));
+
   let scenarios = EXAMPLES;
   if (live) {
     const data = await (await fetch("live.json", { cache: "no-store" })).json();
@@ -130,7 +137,7 @@
     const card = document.createElement("gefahrenmelder-card");
     card.className = s.width;
     card.style.display = "block";
-    card.setConfig({});
+    card.setConfig(s.config || {});
     const hass = {
       entities: { "sensor.gefahrenmelder_status": { platform: "gefahrenmelder", translation_key: "status" } },
       states: { "sensor.gefahrenmelder_status": { state: "ok", last_updated: "x", attributes: s.state } },
