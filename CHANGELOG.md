@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.6.2] - 2026-12-22
+## [0.7.1] - 2026-12-22
 
 ### Changed
 
@@ -17,6 +17,14 @@
   pool, volume and the fan, because the UGREEN integration shows placeholders such as
   "Invalid value: None" instead of making its entities unavailable. Placeholders are no faults
   any more; a NAS without any real value is reported once: "NAS liefert keine Daten".
+
+## [0.7.0] - 2026-12-22
+
+### Added
+
+- Card: `layout: mini`, a small status card as big as two tiles side by side. It shows *Alles ok*,
+  the number of hints or *ALARM*, the most urgent hint and one icon per area concerned; a tap
+  opens the status sensor or the page set in `navigation_path`.
 
 ## [0.6.1] - 2026-12-19
 
