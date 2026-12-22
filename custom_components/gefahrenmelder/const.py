@@ -14,6 +14,7 @@ CONF_LIFETIME_YEARS = "lifetime_years"
 CONF_TEST_INTERVAL_MONTHS = "test_interval_months"
 CONF_TEST_LEAD_DAYS = "test_lead_days"
 CONF_BATTERY_THRESHOLD = "battery_threshold"
+CONF_SUPPLY_THRESHOLD = "supply_threshold"
 CONF_OFFLINE_MINUTES = "offline_minutes"
 CONF_MONITORED_PLATFORMS = "monitored_platforms"
 CONF_BATTERY_EXCLUDED_PLATFORMS = "battery_excluded_platforms"
@@ -42,6 +43,7 @@ DEFAULTS = {
     CONF_TEST_INTERVAL_MONTHS: 12,
     CONF_TEST_LEAD_DAYS: 30,
     CONF_BATTERY_THRESHOLD: 20,
+    CONF_SUPPLY_THRESHOLD: 15,
     CONF_OFFLINE_MINUTES: 15,
     # Integrations whose devices are radio sensors and actuators: an unreachable one matters.
     CONF_MONITORED_PLATFORMS: [

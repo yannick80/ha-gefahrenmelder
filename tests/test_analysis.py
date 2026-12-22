@@ -238,6 +238,87 @@ def test_battery_exclusions():
     assert tile(result, "batterien")["detail"] == "0 überwacht"
 
 
+# --- consumables ------------------------------------------------------------------------------
+
+
+def printer(black="60", yellow="30", dev_id="p"):
+    name = "HP OfficeJet"
+    entities = [
+        Entity(
+            f"sensor.{dev_id}_black",
+            "ipp",
+            black,
+            None,
+            "marker",
+            "%",
+            name=f"{name} black cartridge",
+        ),
+        Entity(
+            f"sensor.{dev_id}_yellow",
+            "ipp",
+            yellow,
+            None,
+            "marker",
+            "%",
+            name=f"{name} yellow cartridge",
+        ),
+        Entity(f"sensor.{dev_id}_state", "ipp", "idle", "enum", "printer", name=name),
+    ]
+    return Device(dev_id, name, "Büro", entities)
+
+
+def test_low_cartridge_is_maintenance_with_its_colour():
+    fine = analyse([printer()], NOW, settings())
+    assert fine.messages == []
+    assert tile(fine, "verbrauchsmaterial")["value"] == "alles ok"
+    assert tile(fine, "verbrauchsmaterial")["detail"] == "Gelb 30 %"
+
+    low = analyse([printer(yellow="10")], NOW, settings())
+    (message,) = low.messages
+    assert (message["level"], message["kind"]) == ("wartung", "supply")
+    assert (message["title"], message["detail"]) == ("HP OfficeJet", "Gelb 10 %")
+    assert message["key"] == "supply:sensor.p_yellow"
+    assert tile(low, "verbrauchsmaterial")["value"] == "1 knapp"
+    assert tile(low, "verbrauchsmaterial")["state"] == "info"
+    assert low.status == "wartung"
+
+
+def test_cartridge_threshold_hysteresis_and_exclusion():
+    assert analyse([printer(yellow="20")], NOW, settings(supply_threshold=25)).messages != []
+    key = {"supply:sensor.p_yellow"}
+    assert analyse([printer(yellow="15")], NOW, settings(), active=key).messages != []
+    assert analyse([printer(yellow="20")], NOW, settings(), active=key).messages == []
+    excluded = analyse([printer(yellow="5")], NOW, settings(excluded_devices={"p"}))
+    assert excluded.messages == []
+    assert "verbrauchsmaterial" not in [t["key"] for t in excluded.categories]
+
+
+def test_printer_switched_off_keeps_an_open_message_and_opens_none():
+    off = printer(black="unavailable", yellow="unavailable")
+    assert analyse([off], NOW, settings()).messages == []
+    held = analyse([off], NOW, settings(), active={"supply:sensor.p_yellow"})
+    assert [m["detail"] for m in held.messages] == ["Gelb knapp"]
+    assert tile(held, "verbrauchsmaterial")["detail"] == "2 überwacht"
+    unknown = analyse([printer(yellow="-2")], NOW, settings())
+    assert unknown.messages == []
+
+
+def test_toner_of_other_integrations_is_found_by_its_key():
+    laser = Device(
+        "b",
+        "Laser",
+        None,
+        [
+            ent("sensor.b_toner", "8", "brother", tk="black_toner_remaining", unit="%"),
+            ent("sensor.b_pages", "8", "brother", tk="page_counter"),
+            ent("sensor.b_link", "8", "zha", tk="linkquality", unit="%"),
+        ],
+    )
+    result = analyse([laser], NOW, settings())
+    assert [m["entity_id"] for m in result.messages] == ["sensor.b_toner"]
+    assert tile(result, "verbrauchsmaterial")["value"] == "1 knapp"
+
+
 # --- reachability -----------------------------------------------------------------------------
 
 

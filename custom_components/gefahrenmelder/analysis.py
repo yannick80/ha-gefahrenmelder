@@ -26,6 +26,7 @@ WATER = "wasser"
 TEMPERATURE = "temperatur"
 HOME_BATTERY = "hausakku"
 BATTERIES = "batterien"
+SUPPLIES = "verbrauchsmaterial"
 CONNECTIVITY = "erreichbarkeit"
 DEVICES = "geraete"
 WEATHER = "wetter"
@@ -36,6 +37,7 @@ CATEGORIES = [
     TEMPERATURE,
     HOME_BATTERY,
     BATTERIES,
+    SUPPLIES,
     CONNECTIVITY,
     DEVICES,
     WEATHER,
@@ -97,6 +99,30 @@ NAS_NO_VALUE = {"n/a", "none"}
 NAS_NO_VALUE_PREFIX = "invalid value"
 # Percent a battery must rise above its threshold before a warning clears.
 BATTERY_HYSTERESIS = 10
+# Consumables: ink and toner. IPP calls each cartridge a "marker"; other printer integrations
+# name the sensor after ink, toner or cartridge.
+SUPPLY_PLATFORM_KEYS = {("ipp", "marker")}
+SUPPLY_KEY_RE = re.compile(r"(?:^|_)(?:ink|toner|cartridge)(?:_|$)")
+# Printers report levels in coarse steps: an open message clears a few points higher.
+SUPPLY_HYSTERESIS = 5
+SUPPLY_WORDS = {
+    "black": "Schwarz",
+    "cyan": "Cyan",
+    "magenta": "Magenta",
+    "yellow": "Gelb",
+    "gray": "Grau",
+    "grey": "Grau",
+    "photo": "Foto",
+    "light": "Hell",
+    "color": "Farbe",
+    "colour": "Farbe",
+    "toner": "Toner",
+    "ink": "",
+    "cartridge": "",
+    "remaining": "",
+    "level": "",
+}
+
 # An alarm stays this long after its detector went quiet: a detector that reports again and
 # again (water that comes and goes) is one alarm. Shorter than any sensible siren delay.
 HAZARD_HOLD = timedelta(minutes=3)
@@ -168,6 +194,7 @@ class Settings:
     test_interval_days: int = 365
     test_lead_days: int = 30
     battery_threshold: int = 20
+    supply_threshold: int = 15
     offline_minutes: int = 15
     nas_offline_minutes: int = 5
     monitored_platforms: Set[str] = field(default_factory=set)
@@ -1041,6 +1068,77 @@ def _batteries(
     return checked
 
 
+# --- consumables ----------------------------------------------------------------------------
+
+
+def _is_supply(entity: Entity) -> bool:
+    if entity.domain != "sensor":
+        return False
+    key = entity.translation_key or ""
+    if (entity.platform, key) in SUPPLY_PLATFORM_KEYS:
+        return True
+    # A sensor that is unavailable has no unit.
+    return entity.unit in ("%", None) and bool(SUPPLY_KEY_RE.search(key))
+
+
+def _supply_name(entity: Entity, device: Device) -> str:
+    """ "HP OfficeJet black cartridge" on device "HP OfficeJet" → "Schwarz"."""
+    words = [SUPPLY_WORDS.get(w.lower(), w) for w in _short(entity, device).split()]
+    return " ".join(w for w in words if w) or "Patrone"
+
+
+def _supplies(
+    devices: List[Device], settings: Settings, active: Set[str], out: List[Dict[str, Any]]
+) -> Tuple[int, Optional[Tuple[str, float]]]:
+    """V1: one message per cartridge that runs low. Returns their number and the lowest one.
+
+    Maintenance, not a warning: there is time to buy a new one. A printer that is switched
+    off reports nothing; an open message (``active``) stays until it reports a level again.
+    """
+    checked = 0
+    lowest: Optional[Tuple[str, float]] = None
+    for device in devices:
+        if device.id in settings.excluded_devices:
+            continue
+        for entity in device.entities:
+            if not _is_supply(entity):
+                continue
+            checked += 1
+            name = _supply_name(entity, device)
+            key = f"supply:{entity.entity_id}"
+            value = entity.number() if entity.available else None
+            if value is not None and value < 0:
+                value = None  # printers report an unknown level as a negative number
+            if value is None:
+                if key not in active:
+                    continue
+                detail = f"{name} knapp"
+            else:
+                if lowest is None or value < lowest[1]:
+                    lowest = (name, value)
+                threshold = float(settings.supply_threshold)
+                if key in active:
+                    threshold += SUPPLY_HYSTERESIS
+                if value >= threshold:
+                    continue
+                detail = f"{name} {_fmt_number(value)} %"
+            out.append(
+                _message(
+                    key,
+                    SUPPLIES,
+                    MAINTENANCE,
+                    "supply",
+                    device.name,
+                    detail,
+                    group="Verbrauchsmaterial knapp",
+                    unit="Patronen",
+                    device=device,
+                    entity=entity,
+                )
+            )
+    return checked, lowest
+
+
 # --- reachability ---------------------------------------------------------------------------
 
 
@@ -1214,6 +1312,7 @@ def analyse(
     weather = _weather(devices, rooms, messages)
     temps = _home_battery(entities, settings, messages)
     battery_devices = _batteries(devices, settings, active or set(), messages)
+    supply_count, supply_lowest = _supplies(devices, settings, active or set(), messages)
     update_entities = _updates(devices, settings, messages)
     home_battery_devices = {
         d.id for d in devices for e in d.entities if e.entity_id in settings.home_battery_entities
@@ -1307,6 +1406,20 @@ def analyse(
             f"{battery_devices} überwacht",
         )
     )
+    if supply_count:
+        short = sum(1 for m in messages if m["category"] == SUPPLIES)
+        categories.append(
+            _tile(
+                SUPPLIES,
+                "Verbrauchsmaterial",
+                "mdi:printer",
+                messages,
+                f"{short} knapp" if short else "alles ok",
+                f"{supply_lowest[0]} {_fmt_number(supply_lowest[1])} %"
+                if supply_lowest
+                else f"{supply_count} überwacht",
+            )
+        )
     offline_msgs = [m for m in messages if m["category"] == CONNECTIVITY]
     categories.append(
         _tile(

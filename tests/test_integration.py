@@ -379,6 +379,36 @@ async def test_offline_device_survives_a_restart(
     assert [e.data["kind"] for e in messages] == ["offline"]
 
 
+async def test_low_cartridge_is_a_to_do_item(hass: HomeAssistant) -> None:
+    source = MockConfigEntry(domain="ipp")
+    source.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("ipp", "p1")}, name="Drucker"
+    )
+    registered = er.async_get(hass).async_get_or_create(
+        "sensor",
+        "ipp",
+        "p1_marker_0",
+        config_entry=source,
+        device_id=device.id,
+        translation_key="marker",
+    )
+    attrs = {"friendly_name": "Drucker black cartridge", "unit_of_measurement": "%"}
+    hass.states.async_set(registered.entity_id, "60", attrs)
+    entry = await setup(hass)
+    messages = async_capture_events(hass, EVENT_MESSAGE)
+    tile_id = entity_id(hass, "sensor", "verbrauchsmaterial")
+    assert hass.states.get(tile_id).state == "ok"
+    assert hass.states.get(tile_id).attributes["detail"] == "Schwarz 60 %"
+
+    hass.states.async_set(registered.entity_id, "10", attrs)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(tile_id).state == "info"
+    assert [(e.data["level"], e.data["detail"]) for e in messages] == [("wartung", "Schwarz 10 %")]
+    assert hass.states.get(entity_id(hass, "todo", "maintenance")).state == "1"
+
+
 async def test_updates_are_shown_without_events_or_to_do_items(hass: HomeAssistant) -> None:
     source = MockConfigEntry(domain="shelly")
     source.add_to_hass(hass)

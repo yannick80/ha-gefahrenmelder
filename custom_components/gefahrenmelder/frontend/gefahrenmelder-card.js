@@ -4,7 +4,7 @@
 // Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
 // Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
 
-const VERSION = "0.8.0";
+const VERSION = "0.9.0";
 const DOMAIN = "gefahrenmelder";
 
 const SECTIONS = [
@@ -28,6 +28,7 @@ const KIND_ICONS = {
   dirt: "mdi:smoke-detector-variant-alert",
   home_battery: "mdi:home-battery-outline",
   battery: "mdi:battery-10",
+  supply: "mdi:printer-alert",
   offline: "mdi:lan-disconnect",
   fire: "mdi:fire-alert",
   temp_rise: "mdi:thermometer-chevron-up",
@@ -80,7 +81,7 @@ function when(message, now) {
   if (message.level === "alarm" || message.level === "warnung") {
     return message.since ? duration(now - new Date(message.since).getTime()) : "";
   }
-  if (message.category === "updates") return "";
+  if (message.category === "updates" || message.category === "verbrauchsmaterial") return "";
   if (!message.due) return message.level === "wartung" ? "fällig" : "";
   const due = parseDay(message.due);
   const today = new Date(now);

@@ -10,6 +10,7 @@
           "test_interval_months": "Function test interval",
           "test_lead_days": "Reminder before a test",
           "battery_threshold": "Battery low below",
+          "supply_threshold": "Consumables low below",
           "offline_minutes": "Unreachable after",
           "monitored_platforms": "Check reachability for",
           "battery_excluded_platforms": "Ignore batteries of",
@@ -52,7 +53,8 @@
           "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only.",
           "nas_hdd_warning": "For a UGREEN NAS (integration \"UGREEN NAS\"). Most hard disks are rated up to 60 °C. A warning clears 3 K below.",
           "nas_ssd_warning": "M.2 and SATA SSDs, mostly rated up to 70–80 °C.",
-          "nas_cpu_warning": "The processor slows down by itself from about 100 °C."
+          "nas_cpu_warning": "The processor slows down by itself from about 100 °C.",
+          "supply_threshold": "Ink and toner of printers."
         }
       }
     },
@@ -70,6 +72,7 @@
           "test_interval_months": "Function test interval",
           "test_lead_days": "Reminder before a test",
           "battery_threshold": "Battery low below",
+          "supply_threshold": "Consumables low below",
           "offline_minutes": "Unreachable after",
           "monitored_platforms": "Check reachability for",
           "battery_excluded_platforms": "Ignore batteries of",
@@ -112,7 +115,8 @@
           "humidity_hours": "Hourly means in a row. A shower keeps a bathroom this damp for a few hours only.",
           "nas_hdd_warning": "For a UGREEN NAS (integration \"UGREEN NAS\"). Most hard disks are rated up to 60 °C. A warning clears 3 K below.",
           "nas_ssd_warning": "M.2 and SATA SSDs, mostly rated up to 70–80 °C.",
-          "nas_cpu_warning": "The processor slows down by itself from about 100 °C."
+          "nas_cpu_warning": "The processor slows down by itself from about 100 °C.",
+          "supply_threshold": "Ink and toner of printers."
         }
       }
     },
@@ -169,6 +173,15 @@
       },
       "batterien": {
         "name": "Batteries",
+        "state": {
+          "ok": "OK",
+          "info": "Notice",
+          "warnung": "Warning",
+          "alarm": "Alarm"
+        }
+      },
+      "verbrauchsmaterial": {
+        "name": "Consumables",
         "state": {
           "ok": "OK",
           "info": "Notice",
