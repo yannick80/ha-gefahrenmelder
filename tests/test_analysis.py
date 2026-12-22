@@ -638,7 +638,7 @@ def test_no_warning_service_no_weather_tile():
 # --- NAS ---------------------------------------------------------------------------------
 
 
-def nas_ent(entity_id, key, state, dc=None, unit=None, changed=HOUR_AGO):
+def _nas_ent(entity_id, key, state, dc=None, unit=None, changed=HOUR_AGO):
     e = ent(entity_id, state, "ugreen", dc, None, unit, changed)
     e.unique_id = f"01ENTRY_{key}"
     return e
@@ -653,9 +653,28 @@ def nas(
     fan="Normal",
     temp_code="0",
     offline=False,
+    silent=None,
 ):
+    """``silent``: since when the NAS cannot be read; it then shows placeholders."""
+
     def s(x):
         return "unavailable" if offline else x
+
+    def nas_ent(entity_id, key, state, dc=None, unit=None):
+        if silent is None:
+            return _nas_ent(entity_id, key, state, dc, unit)
+        if key.endswith("_temperature"):
+            state = 0
+        elif key.endswith(("_status", "_health")) and key not in (
+            "temperature_status",
+            "cpu_status",
+        ):
+            state = "Invalid value: None"
+        elif key == "fan_status_overall":
+            state = "Invalid value: None"
+        else:
+            state = "unknown"
+        return _nas_ent(entity_id, key, state, dc, unit, silent)
 
     main = Device(
         "nas",
@@ -763,3 +782,83 @@ def test_offline_nas_is_one_device_not_every_disk():
 def test_excluded_nas_is_not_checked():
     result = analyse(nas(cpu=99), NOW, settings(excluded_devices={"nas", "hdd", "ssd", "pool"}))
     assert result.messages == []
+
+
+def test_nas_without_data_is_one_message_after_five_minutes():
+    """Cable unplugged: the entities stay available and show placeholders."""
+    short = analyse(nas(silent=NOW - timedelta(minutes=4)), NOW, settings())
+    assert short.messages == []
+    result = analyse(nas(silent=NOW - timedelta(minutes=6)), NOW, settings())
+    (message,) = result.messages
+    assert message["kind"] == "offline"
+    assert message["device"] == "UGREEN DXP4800 Pro"
+    assert message["detail"] == "NAS liefert keine Daten · Büro"
+    assert message["since"] == (NOW - timedelta(minutes=6)).isoformat()
+    assert tile(result, "geraete")["state"] == OK
+
+
+def test_unavailable_nas_uses_the_short_delay_other_devices_do_not():
+    devices = nas(offline=True)
+    for device in devices:
+        for entity in device.entities:
+            entity.last_changed = NOW - timedelta(minutes=6)
+    lamp = Device(
+        "l",
+        "Lampe",
+        "Flur",
+        [ent("light.l", "unavailable", "hue", changed=NOW - timedelta(minutes=6))],
+    )
+    result = analyse([*devices, lamp], NOW, settings(monitored_platforms={"hue"}))
+    assert [m["device"] for m in result.messages] == ["UGREEN DXP4800 Pro"]
+
+
+def test_a_single_placeholder_is_no_fault_and_no_outage():
+    result = analyse(nas(disk_status="Invalid value: None", fan="N/A"), NOW, settings())
+    assert result.messages == []
+
+
+def test_battery_warning_clears_only_ten_percent_above():
+    def dimmer(value):
+        return [Device("h", "Dimmer", "Kind", [ent("sensor.h", value, "hue", "battery", unit="%")])]
+
+    key = "battery:h"
+    assert not analyse(dimmer(25), NOW, settings()).messages
+    assert analyse(dimmer(25), NOW, settings(), active={key}).messages
+    assert not analyse(dimmer(30), NOW, settings(), active={key}).messages
+
+
+def test_alarm_is_held_three_minutes_after_the_detector_went_quiet():
+    def flood(state, minutes, area="Bad"):
+        changed = NOW - timedelta(minutes=minutes)
+        return [
+            Device(
+                "s",
+                "Flood",
+                area,
+                [ent("binary_sensor.s", state, "shelly", "moisture", changed=changed)],
+            )
+        ]
+
+    key = "moisture:Bad"
+    held = analyse(flood("off", 2), NOW, settings(), active={key})
+    (message,) = held.messages
+    assert message["key"] == key
+    assert message["level"] == ALARM
+    assert message["detail"] == "Flood · meldet gerade nicht mehr"
+    # Not without an alarm before, and not for longer than the hold.
+    assert not analyse(flood("off", 2), NOW, settings()).messages
+    assert not analyse(flood("off", 4), NOW, settings(), active={key}).messages
+    # A detector that drops out for a moment keeps the alarm as well.
+    assert analyse(flood("unavailable", 1), NOW, settings(), active={key}).messages
+
+
+def test_held_alarm_gives_way_to_a_detector_that_still_reports():
+    quiet = Device(
+        "m",
+        "Matter",
+        "Bad",
+        [ent("binary_sensor.m", "off", "matter", "moisture", changed=NOW - timedelta(minutes=1))],
+    )
+    wet = Device("s", "Shelly", "Bad", [ent("binary_sensor.s", "on", "shelly", "moisture")])
+    (message,) = analyse([quiet, wet], NOW, settings(), active={"moisture:Bad"}).messages
+    assert message["detail"] == "Shelly"

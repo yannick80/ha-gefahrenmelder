@@ -4,12 +4,12 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.6.1, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.6.2, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
 - **Finds everything on its own.** Detectors by device class (`smoke`, `gas`, `carbon_monoxide`, `moisture`), batteries by device class `battery`, detector diagnostics by their translation keys. No entity lists to maintain.
-- **Alarm the moment a detector reports**, with the room.
+- **Alarm the moment a detector reports**, with the room. The alarm stays for 3 minutes after the detector went quiet, so water that comes and goes is one alarm and not one per contact.
 - **Smoke detector maintenance** from the detectors' own data (Homematic IP via the HCU integration, or any integration with the same keys):
   - **Replacement** after the lifetime (default 10 years, DIN 14676), shown in advance by a lead time you choose (default 6 months).
   - **Function test** (test button) and **communication test** once a year; due tests show up a month in advance.
@@ -21,11 +21,11 @@ A Home Assistant integration that puts **everything that protects your home on o
   - Outdoor areas are skipped.
 - **Damp rooms**: a heated room above 70 % humidity for 12 hours in a row (hourly means from the recorder) hints at a leak or mould. A shower keeps a bathroom this damp for a few hours only.
 - **Device faults**: every `problem` sensor (heat pump, appliances, air conditioners …) on its own tile. Faults of detectors (e.g. a leak sensor's cable unplugged) count for their detector's category. Noisy devices (e.g. a coffee machine's "empty the grounds") go into *Exclude devices*.
-- **NAS** ([UGREEN NAS](https://github.com/Tom-Bom-badil/home-assistant_ugreen-nas) integration): too-hot hard disks, SSDs and CPU, disks, pools or volumes that are not *Normal*, a fan fault and the NAS's own temperature and system warnings, all on the *Geräte* tile. A temperature warning clears only 3 K below its threshold. The NAS counts once for reachability, not each of its disks.
+- **NAS** ([UGREEN NAS](https://github.com/Tom-Bom-badil/home-assistant_ugreen-nas) integration): too-hot hard disks, SSDs and CPU, disks, pools or volumes that are not *Normal*, a fan fault and the NAS's own temperature and system warnings, all on the *Geräte* tile. A temperature warning clears only 3 K below its threshold. The NAS counts once for reachability, not each of its disks, and is reported after 5 minutes. While the integration cannot read the NAS (network cable unplugged), its placeholder values are not taken for faults: the NAS is reported once as delivering no data.
 - **Official warnings and open windows**: a warning from NINA (moderate or worse) while windows are open is a warning on the *Wetter* tile, with the rooms.
 - **Updates**: every pending update Home Assistant knows about (Home Assistant itself, apps, HACS, device firmware) with the installed and the new version, as a hint under *Wartung*. Docker containers come from Home Assistant's [Portainer](https://www.home-assistant.io/integrations/portainer/) integration and show the image and tag; a new image is found for the tag in use, not for a newer tag. Skipped versions are left out; devices under *Exclude devices* too.
 - **Home battery temperature** with warning and alarm thresholds.
-- **Low batteries** of all devices, as a percentage or a low flag. Phones, speakers and the charge of a home battery are ignored by default.
+- **Low batteries** of all devices, as a percentage or a low flag. A warning clears only 10 points above the threshold, because weak batteries report values that jump. Phones, speakers and the charge of a home battery are ignored by default.
 - **Unreachable devices.** Detectors, cameras, sirens and alarm panels are always checked; other devices only for the integrations you pick, because TVs and consoles are "unavailable" all the time. A device is reported after 15 minutes (configurable).
 - **A dashboard card**, shipped and loaded by the integration: no resource to add.
 

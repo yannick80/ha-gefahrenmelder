@@ -92,6 +92,14 @@ NAS_CODES = {
 }
 # Kelvin a temperature must fall below its threshold before a warning clears.
 NAS_HYSTERESIS = 3.0
+# What the integration shows instead of a state while it cannot read the NAS.
+NAS_NO_VALUE = {"n/a", "none"}
+NAS_NO_VALUE_PREFIX = "invalid value"
+# Percent a battery must rise above its threshold before a warning clears.
+BATTERY_HYSTERESIS = 10
+# An alarm stays this long after its detector went quiet: a detector that reports again and
+# again (water that comes and goes) is one alarm. Shorter than any sensible siren delay.
+HAZARD_HOLD = timedelta(minutes=3)
 
 
 @dataclass
@@ -161,6 +169,7 @@ class Settings:
     test_lead_days: int = 30
     battery_threshold: int = 20
     offline_minutes: int = 15
+    nas_offline_minutes: int = 5
     monitored_platforms: Set[str] = field(default_factory=set)
     battery_excluded_platforms: Set[str] = field(default_factory=set)
     excluded_devices: Set[str] = field(default_factory=set)
@@ -255,39 +264,55 @@ def _fmt_number(value: float) -> str:
 # --- hazards -------------------------------------------------------------------------------
 
 
-def _hazards(devices: List[Device], out: List[Dict[str, Any]]) -> Dict[str, Set[str]]:
-    """R1/R2: smoke, gas, CO and water detectors that report. Returns the detector devices."""
+def _hazards(
+    devices: List[Device], now: datetime, active: Set[str], out: List[Dict[str, Any]]
+) -> Dict[str, Set[str]]:
+    """R1/R2: smoke, gas, CO and water detectors that report. Returns the detector devices.
+
+    An alarm that was open (``active``) is held for a while after the detector went quiet.
+    """
     detectors: Dict[str, Set[str]] = {SMOKE: set(), WATER: set()}
     seen: Set[Tuple[str, str]] = set()
+    held: List[Tuple[Device, Entity]] = []
+
+    def add(device: Device, entity: Entity, reporting: bool) -> None:
+        category, label = HAZARD_CLASSES[entity.device_class or ""]
+        place = device.place(entity)
+        # A leak sensor may show up twice (e.g. Shelly + Matter): one message per room.
+        dedupe = (entity.device_class or "", place)
+        if dedupe in seen:
+            return
+        key = f"{entity.device_class}:{place}"
+        if not reporting and key not in active:
+            return
+        seen.add(dedupe)
+        out.append(
+            _message(
+                key,
+                category,
+                ALARM,
+                entity.device_class or "",
+                f"{label}: {place}",
+                device.name if reporting else f"{device.name} · meldet gerade nicht mehr",
+                group=f"{label} gemeldet",
+                unit="Melder",
+                device=device,
+                entity=entity,
+                since=entity.last_changed if reporting else None,
+            )
+        )
+
     for device in devices:
         for entity in device.entities:
             if entity.domain != "binary_sensor" or entity.device_class not in HAZARD_CLASSES:
                 continue
-            category, label = HAZARD_CLASSES[entity.device_class]
-            detectors[category].add(device.id)
-            if entity.state != "on":
-                continue
-            place = device.place(entity)
-            # A leak sensor may show up twice (e.g. Shelly + Matter): one message per room.
-            dedupe = (entity.device_class, place)
-            if dedupe in seen:
-                continue
-            seen.add(dedupe)
-            out.append(
-                _message(
-                    f"{entity.device_class}:{place}",
-                    category,
-                    ALARM,
-                    entity.device_class,
-                    f"{label}: {place}",
-                    device.name,
-                    group=f"{label} gemeldet",
-                    unit="Melder",
-                    device=device,
-                    entity=entity,
-                    since=entity.last_changed,
-                )
-            )
+            detectors[HAZARD_CLASSES[entity.device_class][0]].add(device.id)
+            if entity.state == "on":
+                add(device, entity, True)
+            elif entity.last_changed and now - entity.last_changed < HAZARD_HOLD:
+                held.append((device, entity))
+    for device, entity in held:
+        add(device, entity, False)
     return detectors
 
 
@@ -661,16 +686,24 @@ def _nas_key(entity: Entity) -> Optional[str]:
     return entity.unique_id.split("_", 1)[1]
 
 
+def _nas_no_value(state: str) -> bool:
+    text = state.strip().lower()
+    return text in NAS_NO_VALUE or text.startswith(NAS_NO_VALUE_PREFIX)
+
+
 def _nas(
     devices: List[Device],
     settings: Settings,
     active: Set[str],
     out: List[Dict[str, Any]],
-) -> Tuple[int, Set[str], Set[str]]:
+) -> Tuple[int, Set[str], Set[str], Dict[str, Optional[datetime]]]:
     """N1: NAS temperatures (CPU, hard disks, SSDs) and the NAS's own health states.
 
-    Returns (NAS checked, main device ids, part device ids). Disks, pools and volumes are
-    devices of their own below the NAS; only the NAS itself counts for reachability.
+    Returns (NAS checked, main device ids, part device ids, silent NAS → since). Disks,
+    pools and volumes are devices of their own below the NAS; only the NAS itself counts for
+    reachability. A NAS that cannot be read keeps its entities available and shows
+    placeholders ("Invalid value: None", 0 °C): that is no fault of a disk but a NAS that
+    delivers no data, which the reachability check reports.
     """
     keyed: Dict[str, Tuple[Device, Entity]] = {}
     for device in devices:
@@ -681,7 +714,7 @@ def _nas(
             if key is not None and entity.unique_id:
                 keyed[entity.unique_id] = (device, entity)
     if not keyed:
-        return 0, set(), set()
+        return 0, set(), set(), {}
 
     mains: Dict[str, Device] = {}
     parts: Set[str] = set()
@@ -729,9 +762,32 @@ def _nas(
             )
         )
 
+    def vital(entity: Entity) -> Optional[bool]:
+        """None: says nothing about the link; else whether it carries a real value."""
+        key = _nas_key(entity) or ""
+        if key == "cpu_temperature" or NAS_DISK_TEMP_RE.match(key):
+            value = entity.number()
+            return entity.available and value is not None and value > 0
+        if NAS_PART_STATUS_RE.match(key) or key == "fan_status_overall":
+            return entity.available and not _nas_no_value(entity.state)
+        return None
+
+    vitals: Dict[str, List[Entity]] = {}
+    for _device, entity in keyed.values():
+        if vital(entity) is not None:
+            vitals.setdefault((entity.unique_id or "").split("_", 1)[0], []).append(entity)
+    silent_prefixes = {p for p, group in vitals.items() if not any(vital(e) for e in group)}
+    silent: Dict[str, Optional[datetime]] = {}
+    for device in mains.values():
+        for prefix in silent_prefixes:
+            if any((e.unique_id or "").startswith(prefix + "_") for e in device.entities):
+                silent[device.id] = max(
+                    (e.last_changed for e in vitals[prefix] if e.last_changed), default=None
+                )
+
     for device, entity in keyed.values():
         key = _nas_key(entity) or ""
-        if not entity.available:
+        if not entity.available or (entity.unique_id or "").split("_", 1)[0] in silent_prefixes:
             continue
         if key == "cpu_temperature":
             hot(device, entity, "NAS-CPU", settings.nas_cpu_warning, "NAS")
@@ -747,6 +803,8 @@ def _nas(
             hot(device, entity, label, threshold, "NAS-Platte")
             continue
         match = NAS_PART_STATUS_RE.match(key)
+        if match and _nas_no_value(entity.state):
+            continue
         if match and entity.state.lower() not in NAS_OK:
             part = match.group(1)
             label_entity = sibling(entity, f"{part}_label")
@@ -767,6 +825,8 @@ def _nas(
                     since=entity.last_changed,
                 )
             )
+            continue
+        if key == "fan_status_overall" and _nas_no_value(entity.state):
             continue
         if key == "fan_status_overall" and entity.state.lower() not in NAS_OK:
             out.append(
@@ -803,7 +863,7 @@ def _nas(
                     since=entity.last_changed,
                 )
             )
-    return len(mains), set(mains), parts
+    return len(mains), set(mains), parts, silent
 
 
 # --- official warnings and open windows ----------------------------------------------------
@@ -926,8 +986,14 @@ def _updates(devices: List[Device], settings: Settings, out: List[Dict[str, Any]
     return checked
 
 
-def _batteries(devices: List[Device], settings: Settings, out: List[Dict[str, Any]]) -> int:
-    """B1: one message per device whose battery is low. Returns the number of devices checked."""
+def _batteries(
+    devices: List[Device], settings: Settings, active: Set[str], out: List[Dict[str, Any]]
+) -> int:
+    """B1: one message per device whose battery is low. Returns the number of devices checked.
+
+    An open warning (``active``) clears only above the threshold plus the hysteresis: weak
+    batteries report values that jump.
+    """
     checked = 0
     for device in devices:
         if device.id in settings.excluded_devices:
@@ -943,11 +1009,14 @@ def _batteries(devices: List[Device], settings: Settings, out: List[Dict[str, An
         if not candidates:
             continue
         checked += 1
+        threshold = float(settings.battery_threshold)
+        if f"battery:{device.id}" in active:
+            threshold += BATTERY_HYSTERESIS
         low: Optional[Tuple[Entity, str]] = None
         for entity in candidates:
             if entity.domain == "sensor":
                 value = entity.number()
-                if value is not None and value < settings.battery_threshold:
+                if value is not None and value < threshold:
                     low = (entity, f"Batterie {_fmt_number(value)} %")
                     break
             elif entity.state == "on":
@@ -999,19 +1068,24 @@ def _reachability(
     always: Optional[Set[str]] = None,
     skip: Optional[Set[str]] = None,
     known_offline: Optional[Dict[str, datetime]] = None,
+    silent: Optional[Dict[str, Optional[datetime]]] = None,
+    delays: Optional[Dict[str, int]] = None,
 ) -> Tuple[int, int]:
     """E1. Returns (monitored, offline).
 
     ``always``: devices checked whatever their integration (a NAS); ``skip``: devices that
     go offline together with another one (its disks and volumes). ``known_offline``: since
     when devices already reported have been away; a restart of Home Assistant resets
-    ``last_changed``, which would start the delay again.
+    ``last_changed``, which would start the delay again. ``silent``: devices that are
+    available but deliver no data (id → since); ``delays``: minutes for devices with a delay
+    of their own.
     """
+    silent = silent or {}
+    delays = delays or {}
     known_offline = known_offline or {}
     always = always or set()
     skip = skip or set()
     monitored = offline = 0
-    limit = timedelta(minutes=settings.offline_minutes)
     for device in devices:
         if device.id in settings.excluded_devices or not device.entities or device.id in skip:
             continue
@@ -1025,6 +1099,10 @@ def _reachability(
             continue
         monitored += 1
         down, since = _offline_since(device)
+        no_data = not down and device.id in silent
+        if no_data:
+            down, since = True, silent[device.id]
+        limit = timedelta(minutes=delays.get(device.id, settings.offline_minutes))
         if device.id in known_offline:
             known = known_offline[device.id]
             since = min(since, known) if since else known
@@ -1033,6 +1111,7 @@ def _reachability(
         offline += 1
         is_camera = any(e.domain == "camera" for e in device.entities)
         what = "Kamera" if is_camera else ("Melder" if device.id in detector_ids else "Gerät")
+        problem = "NAS liefert keine Daten" if no_data else f"{what} nicht erreichbar"
         out.append(
             _message(
                 f"offline:{device.id}",
@@ -1040,9 +1119,7 @@ def _reachability(
                 WARNING,
                 "offline",
                 device.name,
-                f"{what} nicht erreichbar · {device.place()}"
-                if device.area
-                else f"{what} nicht erreichbar",
+                f"{problem} · {device.place()}" if device.area else problem,
                 group="Nicht erreichbar",
                 unit="Geräte",
                 device=device,
@@ -1127,16 +1204,16 @@ def analyse(
     entities = {e.entity_id: e for d in devices for e in d.entities}
     rooms = rooms or []
 
-    detectors = _hazards(devices, messages)
+    detectors = _hazards(devices, now, active or set(), messages)
     replacement = _detector_maintenance(devices, detectors[SMOKE], now, settings, messages)
     rooms_checked = _temperatures(rooms, history or {}, now, settings, messages)
     _humidity(rooms, settings, messages)
     fault_devices = _device_faults(devices, detectors, settings, messages)
-    nas_count, nas_mains, nas_parts = _nas(devices, settings, active or set(), messages)
+    nas_count, nas_mains, nas_parts, nas_silent = _nas(devices, settings, active or set(), messages)
     fault_devices += nas_count
     weather = _weather(devices, rooms, messages)
     temps = _home_battery(entities, settings, messages)
-    battery_devices = _batteries(devices, settings, messages)
+    battery_devices = _batteries(devices, settings, active or set(), messages)
     update_entities = _updates(devices, settings, messages)
     home_battery_devices = {
         d.id for d in devices for e in d.entities if e.entity_id in settings.home_battery_entities
@@ -1151,6 +1228,8 @@ def analyse(
         always=nas_mains,
         skip=nas_parts,
         known_offline=known_offline,
+        silent=nas_silent,
+        delays={device_id: settings.nas_offline_minutes for device_id in nas_mains},
     )
     # Updates after the maintenance of the detectors; containers and firmware last.
     order = {"update": 1, "container_update": 2, "firmware_update": 3}
