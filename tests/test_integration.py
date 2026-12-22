@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -140,7 +141,9 @@ async def test_status_tiles_and_maintenance(hass: HomeAssistant) -> None:
     assert hass.states.get(entity_id(hass, "sensor", "hausakku")).state == "unavailable"
 
 
-async def test_smoke_alarm_is_immediate_and_can_be_acknowledged(hass: HomeAssistant) -> None:
+async def test_smoke_alarm_is_immediate_and_can_be_acknowledged(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     await add_detector(hass, smoke_test="2026-06-01T13:16:14+00:00")
     await setup(hass)
     status_id = entity_id(hass, "sensor", "status")
@@ -166,6 +169,17 @@ async def test_smoke_alarm_is_immediate_and_can_be_acknowledged(hass: HomeAssist
     hass.states.async_set("binary_sensor.flur_smoke", "off", {"device_class": "smoke"})
     await hass.async_block_till_done()
     coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    await coordinator.async_refresh()
+    # Held for a while: a detector that reports again is the same alarm, without an event.
+    assert hass.states.get(status_id).state == "alarm"
+    assert resolved == []
+    hass.states.async_set("binary_sensor.flur_smoke", "on", {"device_class": "smoke"})
+    await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.flur_smoke", "off", {"device_class": "smoke"})
+    await hass.async_block_till_done()
+    assert len(messages) == 1
+
+    freezer.tick(timedelta(minutes=4))
     await coordinator.async_refresh()
     assert hass.states.get(status_id).state == "ok"
     assert hass.states.get(status_id).attributes["acknowledged"] == []

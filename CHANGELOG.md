@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-22
+
+### Changed
+
+- An alarm of a smoke, gas or water detector stays for 3 minutes after the detector went quiet.
+  A detector that reports again within that time is the same alarm and fires no second event.
+- A low-battery warning clears only 10 points above the threshold (30 % at the default of 20 %).
+- A NAS is reported as unreachable after 5 minutes instead of 15.
+
+### Fixed
+
+- A NAS that could not be read (network cable unplugged) was reported as a fault of every disk,
+  pool, volume and the fan, because the UGREEN integration shows placeholders such as
+  "Invalid value: None" instead of making its entities unavailable. Placeholders are no faults
+  any more; a NAS without any real value is reported once: "NAS liefert keine Daten".
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
