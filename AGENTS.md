@@ -45,6 +45,9 @@ tests/
   stable: acknowledgements, events and the to-do list rely on them.
 - **Card version = manifest version** (a test checks it). Card syntax ≤ ES2019, no `gap`,
   texts only via `textContent` (Shelly wall displays run old WebViews).
+- **The details of `layout: mini`** are a sheet appended to `document.body` with a second card
+  element in it. It is outside the dashboard: the mini card passes `hass` on and re-dispatches
+  `hass-more-info`; it needs its own solid background and is removed with the card.
 - **No network access.** User-facing texts are German. `strings.json` equals
   `translations/en.json`.
 - **Local data stays local:** `KONZEPT.md` and `docs/live.json` describe a real home and are

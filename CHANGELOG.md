@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
+### Changed
+
+- Card, `layout: mini`: a tap opens the details, the full card with the list and the acknowledge
+  button in a window over the dashboard, instead of the history of the status sensor.
+  `navigation_path` still opens a page instead.
+
 ## [0.7.1] - 2026-12-22
 
 ### Changed
