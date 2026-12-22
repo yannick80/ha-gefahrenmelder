@@ -27,6 +27,7 @@ class FakeEl {
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   click() { (this.listeners.click || []).forEach((fn) => fn({})); }
   appendChild(c) { this.children.push(c); return c; }
+  attachShadow() { this.shadowRoot = new FakeEl("#shadow"); return this.shadowRoot; }
   get firstChild() { return this.children[0] || null; }
   removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; }
   matches(sel) {
@@ -45,9 +46,12 @@ class FakeEl {
 function makeContext(extra = {}) {
   const registry = new Map();
   class HTMLElement {
-    constructor() { this.dispatched = []; this.children = []; }
+    constructor() { this.dispatched = []; this.children = []; this.listeners = {}; }
     attachShadow() { this.shadowRoot = new FakeEl("#shadow"); return this.shadowRoot; }
-    dispatchEvent(ev) { this.dispatched.push(ev); return true; }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    dispatchEvent(ev) { this.dispatched.push(ev); (this.listeners[ev.type] || []).forEach((fn) => fn(ev)); return true; }
+    matches() { return false; }
+    get textContent() { return ""; }
     appendChild(c) { this.children.push(c); return c; }
   }
   const ctx = {
@@ -60,7 +64,7 @@ function makeContext(extra = {}) {
       define: (t, c) => { if (registry.has(t)) throw new Error(`already defined: ${t}`); registry.set(t, c); },
       whenDefined: () => new Promise(() => {}),
     },
-    document: { createElement: (t) => { const C = registry.get(t); return C ? new C() : new FakeEl(t); } },
+    document: { body: new FakeEl("body"), createElement: (t) => { const C = registry.get(t); return C ? new C() : new FakeEl(t); } },
     setInterval: () => 1,
     clearInterval: () => {},
     Intl, Date, Math, JSON, Number, String, Object, Array, Promise, Error, RegExp, Set, parseFloat, isFinite,
@@ -308,12 +312,67 @@ test("mini: an alarm fills the card until it is acknowledged", () => {
   assert.equal(acked.root.querySelector("ha-card").className, "mini warn");
 });
 
-test("mini: a tap opens the status sensor, or the page given in navigation_path", () => {
-  const plain = render([], { layout: "mini" });
-  plain.root.querySelector("ha-card").click();
-  assert.equal(plain.card.dispatched[0].type, "hass-more-info");
-  assert.equal(plain.card.dispatched[0].detail.entityId, "sensor.gefahrenmelder_status");
+// The details window: a sheet on document.body with the full card in it
+const dialogOf = (ctx) => ctx.document.body.children[0];
+const fullCardOf = (ctx) => dialogOf(ctx).shadowRoot.querySelector(".sheet").children[1];
 
+test("mini: a tap opens the details with the full card", () => {
+  const messages = [msg("battery", "warnung", "Dimmer", { category: "batterien" }), msg("smoke", "alarm", "Rauch: Küche")];
+  const { root, card, ctx, hass } = render(messages, { layout: "mini", title: "Sicherheit" });
+  assert.equal(ctx.document.body.children.length, 0);
+  root.querySelector("ha-card").click();
+  assert.equal(ctx.document.body.children.length, 1);
+  assert.equal(card.dispatched.length, 0);
+  const full = fullCardOf(ctx);
+  // The full card: list with the acknowledge button, never mini again
+  assert.deepEqual(texts(full.shadowRoot, ".t1"), ["Rauch: Küche", "Dimmer"]);
+  assert.deepEqual(texts(full.shadowRoot, ".title"), ["Sicherheit"]);
+  assert.equal(full.shadowRoot.querySelectorAll(".mhead").length, 0);
+  full.shadowRoot.querySelector(".ack").click();
+  assert.deepEqual(hass.calls[0].slice(0, 2), ["button", "press"]);
+  // A second tap does not stack a second window
+  card.shadowRoot.querySelector("ha-card").click();
+  assert.equal(ctx.document.body.children.length, 1);
+});
+
+test("mini: the details follow new states and close by the button or the backdrop", () => {
+  const { root, card, ctx } = render([msg("battery", "warnung", "Dimmer", { category: "batterien" })], { layout: "mini" });
+  root.querySelector("ha-card").click();
+  card.hass = mkHass([msg("offline", "warnung", "Kamera", { category: "batterien" })]);
+  assert.deepEqual(texts(fullCardOf(ctx).shadowRoot, ".t1"), ["Kamera"]);
+  dialogOf(ctx).shadowRoot.querySelector(".close").click();
+  assert.equal(ctx.document.body.children.length, 0);
+  // A state change after closing must not fail or reopen it
+  card.hass = mkHass([]);
+  assert.equal(ctx.document.body.children.length, 0);
+
+  card.shadowRoot.querySelector("ha-card").click();
+  const sheet = dialogOf(ctx).shadowRoot.querySelector(".sheet");
+  let stopped = 0;
+  sheet.listeners.click.forEach((fn) => fn({ stopPropagation: () => { stopped += 1; } }));
+  assert.equal(stopped, 1);
+  dialogOf(ctx).shadowRoot.querySelector(".backdrop").click();
+  assert.equal(ctx.document.body.children.length, 0);
+});
+
+test("mini: a row in the details opens its entity through the dashboard and closes the window", () => {
+  const { root, card, ctx } = render([msg("battery", "warnung", "Dimmer", { category: "batterien", entity_id: "sensor.dimmer_batterie" })], { layout: "mini" });
+  root.querySelector("ha-card").click();
+  fullCardOf(ctx).shadowRoot.querySelector(".row").click();
+  assert.equal(ctx.document.body.children.length, 0);
+  assert.equal(card.dispatched.length, 1);
+  assert.equal(card.dispatched[0].type, "hass-more-info");
+  assert.equal(card.dispatched[0].detail.entityId, "sensor.dimmer_batterie");
+});
+
+test("mini: the details go away with the card", () => {
+  const { root, card, ctx } = render([], { layout: "mini" });
+  root.querySelector("ha-card").click();
+  card.disconnectedCallback();
+  assert.equal(ctx.document.body.children.length, 0);
+});
+
+test("mini: navigation_path opens that page instead of the details", () => {
   const nav = render([], { layout: "mini", navigation_path: "/dashboard-test/sicherheit" });
   const pushed = [];
   const events = [];
@@ -323,6 +382,7 @@ test("mini: a tap opens the status sensor, or the page given in navigation_path"
   assert.deepEqual(pushed, ["/dashboard-test/sicherheit"]);
   assert.deepEqual(events, ["location-changed"]);
   assert.equal(nav.card.dispatched.length, 0);
+  assert.equal(nav.ctx.document.body.children.length, 0);
   assert.throws(() => render([], { navigation_path: 5 }));
 });
 

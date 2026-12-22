@@ -4,7 +4,7 @@
 // Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
 // Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
 
-const VERSION = "0.7.1";
+const VERSION = "0.8.0";
 const DOMAIN = "gefahrenmelder";
 
 const SECTIONS = [
@@ -277,6 +277,20 @@ const STYLE = `
 `;
 // The small layout fills the grid cell it is given
 const MINI_HOST = ":host { display: block; height: 100%; }";
+// The details of the small layout: a sheet over the page with the full card in it.
+// It hangs on document.body, so it needs its own solid background (themes may have glass cards).
+const DIALOG_STYLE = `
+  .backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 1000; box-sizing: border-box;
+    padding: 12px; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+  .sheet { position: relative; box-sizing: border-box; width: 100%; max-width: 520px; max-height: 100%;
+    overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: var(--ha-card-border-radius, 12px);
+    background: var(--primary-background-color, #fafafa); color: var(--primary-text-color, #212121);
+    font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+  .close { position: absolute; top: 8px; right: 8px; z-index: 1; width: 40px; height: 40px; padding: 0; border: 0;
+    border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
+    background: rgba(127, 127, 127, 0.2); color: inherit; -webkit-tap-highlight-color: transparent; }
+  gefahrenmelder-card { display: block; padding-top: 44px; }
+`;
 
 class GefahrenmelderCard extends HTMLElement {
   static getStubConfig() {
@@ -310,6 +324,7 @@ class GefahrenmelderCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (this._config) this._safeUpdate();
+    if (this._dialogCard) this._dialogCard.hass = hass;
   }
 
   get hass() {
@@ -348,6 +363,7 @@ class GefahrenmelderCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._closeDetails();
     clearInterval(this._timer);
     if (this._ro) {
       this._ro.disconnect();
@@ -418,6 +434,52 @@ class GefahrenmelderCard extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
+  _closeDetails() {
+    const dialog = this._dialog;
+    if (!dialog) return;
+    this._dialog = null;
+    this._dialogCard = null;
+    document.body.removeChild(dialog);
+  }
+
+  // mini has no room for the list: a tap shows the full card in a sheet over the page
+  _openDetails() {
+    if (this._dialog || !document.body) return;
+    const host = el("div");
+    const root = host.attachShadow({ mode: "open" });
+    const style = el("style");
+    style.textContent = DIALOG_STYLE;
+    root.appendChild(style);
+    const backdrop = el("div", "backdrop");
+    const sheet = el("div", "sheet");
+    const close = el("button", "close");
+    close.setAttribute("aria-label", "Schließen");
+    close.appendChild(icon("mdi:close"));
+    sheet.appendChild(close);
+    const full = document.createElement("gefahrenmelder-card");
+    const config = { layout: "compact" };
+    if (this._config.entity) config.entity = this._config.entity;
+    if (this._config.title) config.title = this._config.title;
+    full.setConfig(config);
+    full.hass = this._hass;
+    // The sheet is outside the dashboard, so its events never reach Home Assistant: pass them on
+    full.addEventListener("hass-more-info", (ev) => {
+      this._closeDetails();
+      this._moreInfo(ev && ev.detail && ev.detail.entityId);
+    });
+    sheet.appendChild(full);
+    sheet.addEventListener("click", (ev) => {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+    });
+    close.addEventListener("click", () => this._closeDetails());
+    backdrop.addEventListener("click", () => this._closeDetails());
+    backdrop.appendChild(sheet);
+    root.appendChild(backdrop);
+    document.body.appendChild(host);
+    this._dialog = host;
+    this._dialogCard = full;
+  }
+
   _renderMini(data) {
     const mini = miniModel(data);
     const card = this._shell();
@@ -439,7 +501,7 @@ class GefahrenmelderCard extends HTMLElement {
     }
     card.addEventListener("click", () => {
       if (this._config.navigation_path) this._navigate(this._config.navigation_path);
-      else this._moreInfo(statusEntity(this._hass, this._config));
+      else this._openDetails();
     });
     this._rowCount = 0;
   }

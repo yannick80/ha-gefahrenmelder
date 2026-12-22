@@ -4,7 +4,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.7.1, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.8.0, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
@@ -252,7 +252,7 @@ type: custom:gefahrenmelder-card
 | `entity` | found by itself | The status sensor. |
 | `title` | `Gefahrenmelder` | |
 | `layout` | `compact` | `compact`: only areas with a warning or alarm get a big tile, the others are chips. `tiles`: a tile for every area. `mini`: a small status card, see below. |
-| `navigation_path` | – | Only `mini`: the page a tap opens, e.g. `/lovelace/sicherheit`. Without it a tap opens the status sensor. |
+| `navigation_path` | – | Only `mini`: a page a tap opens instead of the details, e.g. `/lovelace/sicherheit`. |
 
 Tap a tile or chip to show only its messages; a chip also shows its line (e.g. *Rauch: 15 Melder ok · Tausch ab 01/2028*). Three or more messages of the same kind (e.g. function tests) become one row; tap it to open it.
 
@@ -263,7 +263,9 @@ type: custom:gefahrenmelder-card
 layout: mini
 ```
 
-As big as two tiles side by side (6 columns, 2 rows of a section), for a wall panel that has no room for the list. It shows a shield with *Alles ok*, *3 Hinweise* or *ALARM*, below it the most urgent hint, and one icon for every area with a hint (red alarm, amber warning, blue maintenance) with the number of further hints. While an alarm is not acknowledged the whole card is red. Upcoming work (*Demnächst*) is left out. There is no list and no acknowledge button: point `navigation_path` at a page with the full card for those.
+As big as two tiles side by side (6 columns, 2 rows of a section), for a wall panel that has no room for the list. It shows a shield with *Alles ok*, *3 Hinweise* or *ALARM*, below it the most urgent hint, and one icon for every area with a hint (red alarm, amber warning, blue maintenance) with the number of further hints. While an alarm is not acknowledged the whole card is red. Upcoming work (*Demnächst*) is left out.
+
+A tap opens the details: the full card in a window over the dashboard, with the list, the filter by area and the acknowledge button. Close it with the cross or a tap beside it. A tap on a row closes it and opens that entity. With `navigation_path` a tap opens that page instead.
 
 ## Good to know
 
