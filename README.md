@@ -4,7 +4,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.9.0, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.9.1, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
@@ -26,7 +26,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 - **Updates**: every pending update Home Assistant knows about (Home Assistant itself, apps, HACS, device firmware) with the installed and the new version, as a hint under *Wartung*. Docker containers come from Home Assistant's [Portainer](https://www.home-assistant.io/integrations/portainer/) integration and show the image and tag; a new image is found for the tag in use, not for a newer tag. Skipped versions are left out; devices under *Exclude devices* too.
 - **Home battery temperature** with warning and alarm thresholds.
 - **Low batteries** of all devices, as a percentage or a low flag. A warning clears only 10 points above the threshold, because weak batteries report values that jump. Phones, speakers and the charge of a home battery are ignored by default.
-- **Consumables** (*Verbrauchsmaterial*): ink and toner of printers, found on their own from the [IPP](https://www.home-assistant.io/integrations/ipp/) integration's cartridge sensors and from sensors of other printer integrations named after ink, toner or cartridge. A cartridge below 15 % is a hint under *Wartung* and an item on the to-do list, not a warning: there is time to buy a new one. The hint clears 5 points higher and stays while the printer is switched off. The tile shows the lowest level.
+- **Consumables** (tile *Drucker*): ink and toner of printers, found on their own from the [IPP](https://www.home-assistant.io/integrations/ipp/) integration's cartridge sensors and from sensors of other printer integrations named after ink, toner or cartridge. A cartridge below 15 % is a hint under *Wartung* and an item on the to-do list, not a warning: there is time to buy a new one. The hint clears 5 points higher and stays while the printer is switched off. The tile shows the lowest level.
 - **Unreachable devices.** Detectors, cameras, sirens and alarm panels are always checked; other devices only for the integrations you pick, because TVs and consoles are "unavailable" all the time. A device is reported after 15 minutes (configurable).
 - **A dashboard card**, shipped and loaded by the integration: no resource to add.
 

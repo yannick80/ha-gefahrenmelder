@@ -4,7 +4,7 @@
 // Gefahrenmelder card: shows sensor.gefahrenmelder_status (tiles + messages).
 // Plain custom element, no build step, syntax <= ES2019 (Shelly wall displays).
 
-const VERSION = "0.9.0";
+const VERSION = "0.9.1";
 const DOMAIN = "gefahrenmelder";
 
 const SECTIONS = [
