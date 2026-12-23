@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-23
+
+### Changed
+
+- The consumables tile is labelled *Drucker* instead of *Verbrauchsmaterial*: the long word
+  cost the row of small tiles a line.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

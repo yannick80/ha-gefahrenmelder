@@ -1411,7 +1411,7 @@ def analyse(
         categories.append(
             _tile(
                 SUPPLIES,
-                "Verbrauchsmaterial",
+                "Drucker",
                 "mdi:printer",
                 messages,
                 f"{short} knapp" if short else "alles ok",

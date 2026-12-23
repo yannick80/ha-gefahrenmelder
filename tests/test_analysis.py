@@ -271,6 +271,7 @@ def test_low_cartridge_is_maintenance_with_its_colour():
     fine = analyse([printer()], NOW, settings())
     assert fine.messages == []
     assert tile(fine, "verbrauchsmaterial")["value"] == "alles ok"
+    assert tile(fine, "verbrauchsmaterial")["label"] == "Drucker"
     assert tile(fine, "verbrauchsmaterial")["detail"] == "Gelb 30 %"
 
     low = analyse([printer(yellow="10")], NOW, settings())
