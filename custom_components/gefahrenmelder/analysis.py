@@ -48,6 +48,7 @@ CATEGORIES = [
 TK_WARNING = "warning"
 WARNING_PLATFORMS = {"nina"}
 QUIET_SEVERITIES = {"minor"}
+WINDOW_GRACE = timedelta(minutes=2)
 
 # Container updates (Portainer): the versions are image digests; a sibling sensor has the image.
 IMAGE_DIGEST = "sha256:"
@@ -195,6 +196,7 @@ class Settings:
     test_lead_days: int = 30
     battery_threshold: int = 20
     supply_threshold: int = 15
+    window_delay_minutes: int = 15
     offline_minutes: int = 15
     nas_offline_minutes: int = 5
     monitored_platforms: Set[str] = field(default_factory=set)
@@ -897,9 +899,17 @@ def _nas(
 
 
 def _weather(
-    devices: List[Device], rooms: List[Room], out: List[Dict[str, Any]]
+    devices: List[Device],
+    rooms: List[Room],
+    now: datetime,
+    settings: Settings,
+    out: List[Dict[str, Any]],
 ) -> Optional[Tuple[List[str], List[Entity]]]:
-    """R10: an official warning while windows are open. None when no warning service exists."""
+    """R10: an official warning while windows are open. None when no warning service exists.
+
+    A window opened during a warning counts only after the delay (airing a room is no news);
+    windows that were open when the warning began count at once.
+    """
     entities = [e for d in devices for e in d.entities]
     by_uid = {e.unique_id: e for e in entities if e.unique_id}
     slots = [
@@ -912,18 +922,23 @@ def _weather(
     if not slots:
         return None
     headlines: List[str] = []
+    began: Optional[datetime] = None
     for slot in slots:
         if slot.state != "on":
             continue
         severity = by_uid.get(f"{slot.unique_id}-severity")
         if severity is not None and severity.state in QUIET_SEVERITIES:
             continue
+        if slot.last_changed and (began is None or slot.last_changed < began):
+            began = slot.last_changed
         headline = by_uid.get(f"{slot.unique_id}-headline")
         text = headline.state if headline is not None and headline.available else "Amtliche Warnung"
         if text not in headlines:
             headlines.append(text)
     outdoor = {r.name for r in rooms if r.outdoor}
+    delay = timedelta(minutes=settings.window_delay_minutes)
     windows: List[Entity] = []
+    reported: List[Entity] = []
     places: List[str] = []
     for device in devices:
         for e in device.entities:
@@ -933,10 +948,18 @@ def _weather(
             if place in outdoor:
                 continue
             windows.append(e)
+            if (
+                e.last_changed is not None
+                and now - e.last_changed < delay
+                # Open before the warning (or restored with it at a restart): no waiting.
+                and not (began is not None and e.last_changed <= began + WINDOW_GRACE)
+            ):
+                continue
+            reported.append(e)
             if place not in places:
                 places.append(place)
-    if headlines and windows:
-        count = len(windows)
+    if headlines and reported:
+        count = len(reported)
         out.append(
             _message(
                 "storm",
@@ -947,9 +970,9 @@ def _weather(
                 ", ".join(places),
                 group="Unwetter",
                 unit="Warnungen",
-                entity=windows[0],
+                entity=reported[0],
                 area=None,
-                since=max((w.last_changed for w in windows if w.last_changed), default=None),
+                since=max((w.last_changed for w in reported if w.last_changed), default=None),
             )
         )
     return headlines, windows
@@ -1309,7 +1332,7 @@ def analyse(
     fault_devices = _device_faults(devices, detectors, settings, messages)
     nas_count, nas_mains, nas_parts, nas_silent = _nas(devices, settings, active or set(), messages)
     fault_devices += nas_count
-    weather = _weather(devices, rooms, messages)
+    weather = _weather(devices, rooms, now, settings, messages)
     temps = _home_battery(entities, settings, messages)
     battery_devices = _batteries(devices, settings, active or set(), messages)
     supply_count, supply_lowest = _supplies(devices, settings, active or set(), messages)

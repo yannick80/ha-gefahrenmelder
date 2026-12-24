@@ -4,7 +4,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 
 ![The card: hints and maintenance, a smoke alarm, upcoming replacements](docs/preview.png)
 
-> Status: **0.9.1, in development.** Runs in a real Home Assistant since 0.1.0.
+> Status: **0.10.0, in development.** Runs in a real Home Assistant since 0.1.0.
 
 ## What you get
 
@@ -22,7 +22,7 @@ A Home Assistant integration that puts **everything that protects your home on o
 - **Damp rooms**: a heated room above 70 % humidity for 12 hours in a row (hourly means from the recorder) hints at a leak or mould. A shower keeps a bathroom this damp for a few hours only.
 - **Device faults**: every `problem` sensor (heat pump, appliances, air conditioners …) on its own tile. Faults of detectors (e.g. a leak sensor's cable unplugged) count for their detector's category. Noisy devices (e.g. a coffee machine's "empty the grounds") go into *Exclude devices*.
 - **NAS** ([UGREEN NAS](https://github.com/Tom-Bom-badil/home-assistant_ugreen-nas) integration): too-hot hard disks, SSDs and CPU, disks, pools or volumes that are not *Normal*, a fan fault and the NAS's own temperature and system warnings, all on the *Geräte* tile. A temperature warning clears only 3 K below its threshold. The NAS counts once for reachability, not each of its disks, and is reported after 5 minutes. While the integration cannot read the NAS (network cable unplugged), its placeholder values are not taken for faults: the NAS is reported once as delivering no data.
-- **Official warnings and open windows**: a warning from NINA (moderate or worse) while windows are open is a warning on the *Wetter* tile, with the rooms.
+- **Official warnings and open windows**: a warning from NINA (moderate or worse) while windows are open is a warning on the *Wetter* tile, with the rooms. A window opened during a warning counts only after 15 minutes (option), so airing a room stays quiet; windows that are open when the warning begins count at once.
 - **Updates**: every pending update Home Assistant knows about (Home Assistant itself, apps, HACS, device firmware) with the installed and the new version, as a hint under *Wartung*. Docker containers come from Home Assistant's [Portainer](https://www.home-assistant.io/integrations/portainer/) integration and show the image and tag; a new image is found for the tag in use, not for a newer tag. Skipped versions are left out; devices under *Exclude devices* too.
 - **Home battery temperature** with warning and alarm thresholds.
 - **Low batteries** of all devices, as a percentage or a low flag. A warning clears only 10 points above the threshold, because weak batteries report values that jump. Phones, speakers and the charge of a home battery are ignored by default.
@@ -51,6 +51,7 @@ In HACS, add `https://github.com/yannick80/ha-gefahrenmelder` as a custom reposi
 | Battery low below | 20 % | |
 | Consumables low below | 15 % | Ink and toner of printers. |
 | Unreachable after | 15 min | |
+| Open windows during a warning after | 15 min | A window opened during an official warning is reported after this time; 0 = at once. |
 | Check reachability for | deCONZ, ESPHome, HCU, Homematic IP, Matter, Shelly, ZHA, Z-Wave | Integrations whose devices are reported when unreachable. |
 | Ignore batteries of | AlphaESS, Mobile app, Sonos | |
 | Exclude devices | – | Never reported for batteries, consumables, reachability, device faults or updates. |

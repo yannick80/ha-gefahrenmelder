@@ -11,6 +11,7 @@
           "test_lead_days": "Erinnerung vor dem Test",
           "battery_threshold": "Batterie schwach unter",
           "supply_threshold": "Verbrauchsmaterial knapp unter",
+          "window_delay_minutes": "Offene Fenster bei Warnung melden nach",
           "offline_minutes": "Nicht erreichbar nach",
           "monitored_platforms": "Erreichbarkeit überwachen für",
           "battery_excluded_platforms": "Batterien ignorieren von",
@@ -54,7 +55,8 @@
           "nas_hdd_warning": "Für ein UGREEN-NAS (Integration „UGREEN NAS“). Die meisten Festplatten sind bis 60 °C ausgelegt. Eine Warnung endet erst 3 K darunter.",
           "nas_ssd_warning": "M.2- und SATA-SSDs, meist bis 70–80 °C ausgelegt.",
           "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst.",
-          "supply_threshold": "Tinte und Toner von Druckern."
+          "supply_threshold": "Tinte und Toner von Druckern.",
+          "window_delay_minutes": "Ein Fenster, das während einer amtlichen Warnung geöffnet wird, wird erst nach dieser Zeit gemeldet – Lüften bleibt still. Fenster, die beim Beginn der Warnung offen stehen, werden sofort gemeldet. 0 meldet jedes Fenster sofort."
         }
       }
     },
@@ -73,6 +75,7 @@
           "test_lead_days": "Erinnerung vor dem Test",
           "battery_threshold": "Batterie schwach unter",
           "supply_threshold": "Verbrauchsmaterial knapp unter",
+          "window_delay_minutes": "Offene Fenster bei Warnung melden nach",
           "offline_minutes": "Nicht erreichbar nach",
           "monitored_platforms": "Erreichbarkeit überwachen für",
           "battery_excluded_platforms": "Batterien ignorieren von",
@@ -116,7 +119,8 @@
           "nas_hdd_warning": "Für ein UGREEN-NAS (Integration „UGREEN NAS“). Die meisten Festplatten sind bis 60 °C ausgelegt. Eine Warnung endet erst 3 K darunter.",
           "nas_ssd_warning": "M.2- und SATA-SSDs, meist bis 70–80 °C ausgelegt.",
           "nas_cpu_warning": "Der Prozessor drosselt sich ab etwa 100 °C selbst.",
-          "supply_threshold": "Tinte und Toner von Druckern."
+          "supply_threshold": "Tinte und Toner von Druckern.",
+          "window_delay_minutes": "Ein Fenster, das während einer amtlichen Warnung geöffnet wird, wird erst nach dieser Zeit gemeldet – Lüften bleibt still. Fenster, die beim Beginn der Warnung offen stehen, werden sofort gemeldet. 0 meldet jedes Fenster sofort."
         }
       }
     },

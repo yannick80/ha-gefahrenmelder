@@ -674,12 +674,12 @@ def nina(on=True, severity="severe", headline="Sturmböen"):
     return Device("nina", "Butzbach", None, [slot, sev, head])
 
 
-def window(dev_id, area, state="on"):
+def window(dev_id, area, state="on", changed=HOUR_AGO):
     return Device(
         dev_id,
         f"Fenster {area}",
         area,
-        [Entity(f"binary_sensor.{dev_id}", "hcu", state, "window", None, None, HOUR_AGO)],
+        [Entity(f"binary_sensor.{dev_id}", "hcu", state, "window", None, None, changed)],
     )
 
 
@@ -710,6 +710,46 @@ def test_no_message_without_open_windows_minor_warnings_or_outdoor_windows():
         [Room("Gartenhaus", None, False, True)],
     )
     assert garden.messages == []
+
+
+def nina_since(began):
+    device = nina()
+    device.entities[0].last_changed = began
+    return device
+
+
+def test_window_opened_during_a_warning_is_reported_after_the_delay():
+    began = NOW - timedelta(hours=3)
+    fresh = [nina_since(began), window("w1", "Bad", changed=NOW - timedelta(minutes=5))]
+    result = analyse(fresh, NOW, settings())
+    assert result.messages == []
+    assert tile(result, "wetter")["detail"] == "1 Fenster offen"
+    later = analyse(fresh, NOW + timedelta(minutes=10), settings())
+    assert [m["title"] for m in later.messages] == ["Sturmböen: 1 Fenster offen"]
+    assert analyse(fresh, NOW, settings(window_delay_minutes=0)).messages != []
+    assert analyse(fresh, NOW, settings(window_delay_minutes=3)).messages != []
+
+
+def test_window_open_when_the_warning_begins_is_reported_at_once():
+    opened = NOW - timedelta(minutes=5)
+    before = [nina_since(NOW - timedelta(minutes=1)), window("w1", "Bad", changed=opened)]
+    assert len(analyse(before, NOW, settings()).messages) == 1
+    # After a restart both states come back within seconds, in any order.
+    restart = [nina_since(opened - timedelta(seconds=20)), window("w1", "Bad", changed=opened)]
+    assert len(analyse(restart, NOW, settings()).messages) == 1
+
+
+def test_only_windows_past_the_delay_are_named():
+    devices = [
+        nina_since(NOW - timedelta(hours=3)),
+        window("w1", "Bad", changed=NOW - timedelta(minutes=40)),
+        window("w2", "Küche", changed=NOW - timedelta(minutes=2)),
+    ]
+    result = analyse(devices, NOW, settings())
+    (message,) = result.messages
+    assert message["title"] == "Sturmböen: 1 Fenster offen"
+    assert message["detail"] == "Bad"
+    assert tile(result, "wetter")["detail"] == "2 Fenster offen"
 
 
 def test_no_warning_service_no_weather_tile():

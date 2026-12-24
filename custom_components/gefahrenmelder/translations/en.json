@@ -11,6 +11,7 @@
           "test_lead_days": "Reminder before a test",
           "battery_threshold": "Battery low below",
           "supply_threshold": "Consumables low below",
+          "window_delay_minutes": "Open windows during a warning after",
           "offline_minutes": "Unreachable after",
           "monitored_platforms": "Check reachability for",
           "battery_excluded_platforms": "Ignore batteries of",
@@ -54,7 +55,8 @@
           "nas_hdd_warning": "For a UGREEN NAS (integration \"UGREEN NAS\"). Most hard disks are rated up to 60 °C. A warning clears 3 K below.",
           "nas_ssd_warning": "M.2 and SATA SSDs, mostly rated up to 70–80 °C.",
           "nas_cpu_warning": "The processor slows down by itself from about 100 °C.",
-          "supply_threshold": "Ink and toner of printers."
+          "supply_threshold": "Ink and toner of printers.",
+          "window_delay_minutes": "A window opened during an official warning is reported only after this time, so airing a room stays quiet. Windows that are open when the warning begins are reported at once. 0 reports every window at once."
         }
       }
     },
@@ -73,6 +75,7 @@
           "test_lead_days": "Reminder before a test",
           "battery_threshold": "Battery low below",
           "supply_threshold": "Consumables low below",
+          "window_delay_minutes": "Open windows during a warning after",
           "offline_minutes": "Unreachable after",
           "monitored_platforms": "Check reachability for",
           "battery_excluded_platforms": "Ignore batteries of",
@@ -116,7 +119,8 @@
           "nas_hdd_warning": "For a UGREEN NAS (integration \"UGREEN NAS\"). Most hard disks are rated up to 60 °C. A warning clears 3 K below.",
           "nas_ssd_warning": "M.2 and SATA SSDs, mostly rated up to 70–80 °C.",
           "nas_cpu_warning": "The processor slows down by itself from about 100 °C.",
-          "supply_threshold": "Ink and toner of printers."
+          "supply_threshold": "Ink and toner of printers.",
+          "window_delay_minutes": "A window opened during an official warning is reported only after this time, so airing a room stays quiet. Windows that are open when the warning begins are reported at once. 0 reports every window at once."
         }
       }
     },
