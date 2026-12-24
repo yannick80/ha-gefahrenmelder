@@ -41,6 +41,7 @@ from .const import (
     CONF_TEST_INTERVAL_MONTHS,
     CONF_SUPPLY_THRESHOLD,
     CONF_TEST_LEAD_DAYS,
+    CONF_WINDOW_DELAY_MINUTES,
     DEFAULTS,
     DOMAIN,
     HOT_AREA_RE,
@@ -133,6 +134,9 @@ def options_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
             vol.Required(CONF_OFFLINE_MINUTES, default=opt[CONF_OFFLINE_MINUTES]): _number(
                 1, 1440, "min"
             ),
+            vol.Required(
+                CONF_WINDOW_DELAY_MINUTES, default=opt[CONF_WINDOW_DELAY_MINUTES]
+            ): _number(0, 240, "min"),
             vol.Optional(
                 CONF_MONITORED_PLATFORMS, default=opt[CONF_MONITORED_PLATFORMS]
             ): platforms(CONF_MONITORED_PLATFORMS),
@@ -201,6 +205,7 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_BATTERY_THRESHOLD,
         CONF_SUPPLY_THRESHOLD,
         CONF_OFFLINE_MINUTES,
+        CONF_WINDOW_DELAY_MINUTES,
         CONF_RISE_MINUTES,
         CONF_HUMIDITY_HOURS,
     ):

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
+### Changed
+
+- A window opened during an official warning is reported only after 15 minutes (new option
+  *Offene Fenster bei Warnung melden nach*, 0 = at once). Until now every airing of a room
+  during a warning was a new warning. Windows that are open when the warning begins are still
+  reported at once; the *Wetter* tile keeps counting every open window.
+
 ## [0.9.1] - 2026-12-23
 
 ### Changed
