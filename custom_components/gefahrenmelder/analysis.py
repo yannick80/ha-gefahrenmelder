@@ -98,6 +98,11 @@ NAS_HYSTERESIS = 3.0
 # What the integration shows instead of a state while it cannot read the NAS.
 NAS_NO_VALUE = {"n/a", "none"}
 NAS_NO_VALUE_PREFIX = "invalid value"
+# The same NAS read on the NAS itself and sent over MQTT (ugreen2mqtt): no account in Home
+# Assistant. Its unique ids are "ugreen2mqtt_<device>_<key>"; disk, pool and volume faults
+# arrive as problem sensors, which the device fault rule reports.
+NAS_MQTT_RE = re.compile(r"^ugreen2mqtt_[0-9a-f]+_(.+)$")
+NAS_MQTT_DISK_TEMP_RE = re.compile(r"^(disk_.+)_temperature$")
 # Percent a battery must rise above its threshold before a warning clears.
 BATTERY_HYSTERESIS = 10
 # Consumables: ink and toner. IPP calls each cartridge a "marker"; other printer integrations
@@ -720,6 +725,92 @@ def _nas_no_value(state: str) -> bool:
     return text in NAS_NO_VALUE or text.startswith(NAS_NO_VALUE_PREFIX)
 
 
+def _nas_hot(
+    out: List[Dict[str, Any]],
+    active: Set[str],
+    device: Device,
+    entity: Entity,
+    label: str,
+    threshold: float,
+    what: str,
+    nas: str,
+) -> None:
+    """A NAS temperature at or above its threshold; it clears NAS_HYSTERESIS below it."""
+    value = entity.number()
+    if value is None or value <= 0:
+        return
+    msg_key = f"nas_temp:{entity.entity_id}"
+    limit = threshold - NAS_HYSTERESIS if msg_key in active else threshold
+    if value < limit:
+        return
+    out.append(
+        _message(
+            msg_key,
+            DEVICES,
+            WARNING,
+            "nas_temperature",
+            f"{label} zu heiß",
+            f"{_fmt_number(value)} °C, Warnung ab {_fmt_number(threshold)} °C · {nas}",
+            group=f"{what} zu heiß",
+            unit="Meldungen",
+            device=device,
+            entity=entity,
+            since=entity.last_changed,
+        )
+    )
+
+
+def _nas_mqtt(
+    devices: List[Device],
+    settings: Settings,
+    active: Set[str],
+    out: List[Dict[str, Any]],
+) -> Set[str]:
+    """N2: temperatures of a NAS that reports over MQTT (ugreen2mqtt). Returns its device ids.
+
+    Faults of disks, pools, volumes and fans are problem sensors there and reported as
+    device faults; a NAS that stops sending turns unavailable and counts as unreachable.
+    """
+    found: Set[str] = set()
+    for device in devices:
+        if device.id in settings.excluded_devices:
+            continue
+        keyed: Dict[str, Entity] = {}
+        for entity in device.entities:
+            match = NAS_MQTT_RE.match(entity.unique_id or "") if entity.platform == "mqtt" else None
+            if match:
+                keyed[match.group(1)] = entity
+        if not keyed:
+            continue
+        found.add(device.id)
+        for key, entity in keyed.items():
+            if not entity.available:
+                continue
+            if key == "cpu_temperature":
+                _nas_hot(
+                    out,
+                    active,
+                    device,
+                    entity,
+                    "NAS-CPU",
+                    settings.nas_cpu_warning,
+                    "NAS",
+                    device.name,
+                )
+                continue
+            match = NAS_MQTT_DISK_TEMP_RE.match(key)
+            if not match:
+                continue
+            kind = keyed.get(f"{match.group(1)}_type")
+            is_ssd = kind is not None and kind.state.lower() in NAS_SSD_TYPES
+            threshold = settings.nas_ssd_warning if is_ssd else settings.nas_hdd_warning
+            label = _short(entity, device)
+            if label.endswith(" Temperatur"):
+                label = label[: -len(" Temperatur")]
+            _nas_hot(out, active, device, entity, label, threshold, "NAS-Platte", device.name)
+    return found
+
+
 def _nas(
     devices: List[Device],
     settings: Settings,
@@ -768,28 +859,7 @@ def _nas(
         return "NAS"
 
     def hot(device: Device, entity: Entity, label: str, threshold: float, what: str) -> None:
-        value = entity.number()
-        if value is None or value <= 0:
-            return
-        msg_key = f"nas_temp:{entity.entity_id}"
-        limit = threshold - NAS_HYSTERESIS if msg_key in active else threshold
-        if value < limit:
-            return
-        out.append(
-            _message(
-                msg_key,
-                DEVICES,
-                WARNING,
-                "nas_temperature",
-                f"{label} zu heiß",
-                f"{_fmt_number(value)} °C, Warnung ab {_fmt_number(threshold)} °C · {nas_name(entity)}",
-                group=f"{what} zu heiß",
-                unit="Meldungen",
-                device=device,
-                entity=entity,
-                since=entity.last_changed,
-            )
-        )
+        _nas_hot(out, active, device, entity, label, threshold, what, nas_name(entity))
 
     def vital(entity: Entity) -> Optional[bool]:
         """None: says nothing about the link; else whether it carries a real value."""
@@ -1331,6 +1401,8 @@ def analyse(
     _humidity(rooms, settings, messages)
     fault_devices = _device_faults(devices, detectors, settings, messages)
     nas_count, nas_mains, nas_parts, nas_silent = _nas(devices, settings, active or set(), messages)
+    # Counted among the devices with problem sensors already.
+    nas_mains = nas_mains | _nas_mqtt(devices, settings, active or set(), messages)
     fault_devices += nas_count
     weather = _weather(devices, rooms, now, settings, messages)
     temps = _home_battery(entities, settings, messages)

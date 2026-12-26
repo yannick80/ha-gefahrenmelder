@@ -9,7 +9,8 @@ custom_components/gefahrenmelder/
                    room temperatures come as Room objects + an in-memory history;
                    humidity streaks (hours) are computed by the coordinator from recorder
                    statistics; official warnings come from NINA by translation key/unique ID;
-                   NAS values (UGREEN) by the key after the entry ID in the unique ID
+                   NAS values (UGREEN) by the key after the entry ID in the unique ID, or from
+                   MQTT entities with unique IDs "ugreen2mqtt_<device>_<key>"
   coordinator.py   snapshot of registries + states, rooms from the area settings, last hour of
                    room temperatures from state events, runs the analysis every minute and on
                    detector/temperature changes, events, acknowledgements, done history (Store)
@@ -23,7 +24,7 @@ docs/
   preview.html     the real card with mocked ha-card/ha-icon; ?data=live reads docs/live.json
 tests/
   test_analysis.py    rules without Home Assistant (detectors, batteries, reachability, temperatures,
-                      device faults, humidity, warnings and windows, NAS, updates)
+                      device faults, humidity, warnings and windows, NAS, NAS over MQTT, updates)
   test_integration.py (Home Assistant) flows, entities, alarm + acknowledge, events, to-do list,
                       room temperatures, entry migration, humidity streak,
                       outage over a restart, updates
