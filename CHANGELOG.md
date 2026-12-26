@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
+### Added
+
+- A UGREEN NAS that reports over MQTT (`ugreen2mqtt` on the NAS, no NAS account in Home
+  Assistant) is monitored like one read by the UGREEN NAS integration: CPU, hard disk and
+  SSD temperatures with the same thresholds, and reachability after 5 minutes. Faults of
+  disks, pools, volumes and fans come as problem sensors and show as a device fault.
+
 ## [0.10.0] - 2026-12-24
 
 ### Changed

@@ -984,3 +984,88 @@ def test_held_alarm_gives_way_to_a_detector_that_still_reports():
     wet = Device("s", "Shelly", "Bad", [ent("binary_sensor.s", "on", "shelly", "moisture")])
     (message,) = analyse([quiet, wet], NOW, settings(), active={"moisture:Bad"}).messages
     assert message["detail"] == "Shelly"
+
+
+# --- NAS over MQTT (ugreen2mqtt) ---------------------------------------------------------------
+
+
+def nas_mqtt(cpu=47, hdd=36, m2=37, disk_problem="off", pool_problem="off", state=None):
+    """A NAS as ugreen2mqtt announces it: one MQTT device, keys at the end of the unique ids."""
+
+    def e(domain, key, value, name, dc=None, unit=None):
+        entity = ent(
+            f"{domain}.nas_{key}", value if state is None else state, "mqtt", dc, None, unit
+        )
+        entity.unique_id = f"ugreen2mqtt_0a1b2c3d4e_{key}"
+        entity.name = f"UGREEN DXP4800 Pro {name}"
+        return entity
+
+    return Device(
+        "nasmqtt",
+        "UGREEN DXP4800 Pro",
+        "Büro",
+        [
+            e("sensor", "cpu_temperature", cpu, "CPU Temperatur", "temperature", "°C"),
+            e(
+                "sensor",
+                "disk_sda_temperature",
+                hdd,
+                "Festplatte 3 Temperatur",
+                "temperature",
+                "°C",
+            ),
+            e("sensor", "disk_sda_type", "HDD", "Festplatte 3 Typ"),
+            e("binary_sensor", "disk_sda_problem", disk_problem, "Festplatte 3", "problem"),
+            e(
+                "sensor",
+                "disk_nvme0n1_temperature",
+                m2,
+                "M.2-Festplatte 2 Temperatur",
+                "temperature",
+                "°C",
+            ),
+            e("sensor", "disk_nvme0n1_type", "M.2", "M.2-Festplatte 2 Typ"),
+            e("binary_sensor", "pool_pool1_problem", pool_problem, "Speicherpool 1", "problem"),
+        ],
+    )
+
+
+def test_nas_over_mqtt_quiet_and_always_monitored():
+    result = analyse([nas_mqtt()], NOW, settings())
+    assert result.messages == []
+    assert tile(result, "erreichbarkeit")["detail"] == "1 Geräte"  # without opting in "mqtt"
+    assert tile(result, "geraete")["detail"] == "1 überwacht"
+
+
+def test_nas_over_mqtt_temperatures_use_the_disk_type():
+    hot = analyse([nas_mqtt(cpu=91, hdd=56, m2=60)], NOW, settings())
+    assert sorted(m["title"] for m in hot.messages) == ["Festplatte 3 zu heiß", "NAS-CPU zu heiß"]
+    disk = next(m for m in hot.messages if m["title"].startswith("Festplatte"))
+    assert disk["kind"] == "nas_temperature" and disk["level"] == WARNING
+    assert disk["detail"] == "56 °C, Warnung ab 55 °C · UGREEN DXP4800 Pro"
+    ssd = analyse([nas_mqtt(m2=71)], NOW, settings())
+    assert [m["title"] for m in ssd.messages] == ["M.2-Festplatte 2 zu heiß"]
+    # A warning clears only 3 K below the threshold.
+    key = "nas_temp:sensor.nas_disk_sda_temperature"
+    assert analyse([nas_mqtt(hdd=53)], NOW, settings(), active={key}).messages != []
+    assert analyse([nas_mqtt(hdd=51)], NOW, settings(), active={key}).messages == []
+
+
+def test_nas_over_mqtt_faults_are_device_faults():
+    result = analyse([nas_mqtt(disk_problem="on", pool_problem="on")], NOW, settings())
+    (message,) = result.messages
+    assert message["kind"] == "device_fault"
+    assert message["title"] == "UGREEN DXP4800 Pro"
+    assert message["detail"] == "Festplatte 3, Speicherpool 1"
+
+
+def test_nas_over_mqtt_that_stops_sending_is_unreachable():
+    gone = nas_mqtt(state="unavailable")
+    for entity in gone.entities:
+        entity.last_changed = NOW - timedelta(minutes=10)
+    result = analyse([gone], NOW, settings())
+    assert [m["kind"] for m in result.messages] == ["offline"]
+    early = nas_mqtt(state="unavailable")
+    for entity in early.entities:
+        entity.last_changed = NOW - timedelta(minutes=2)
+    assert analyse([early], NOW, settings()).messages == []
